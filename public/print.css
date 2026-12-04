@@ -1,0 +1,133 @@
+/* Template cetak A4 — meniru layout Invoice & Kwitansi Creya Edu */
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html, body { margin: 0; }
+.print-body { background: #dfe7ee; font-family: Calibri, Carlito, "Segoe UI", -apple-system, Arial, sans-serif; color: #2b3a4a; }
+.print-body.is-preview { background: #e9eef3; }
+
+.print-toolbar {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 16px; background: rgba(255, 255, 255, 0.75); backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px); border-bottom: 1px solid rgba(30, 78, 121, 0.12);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+}
+.tb-name { flex: 1; font-weight: 700; color: #1e4e79; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+.tb-btn {
+  display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 10px; cursor: pointer;
+  font: 600 13.5px -apple-system, "Segoe UI", Roboto, Arial, sans-serif; text-decoration: none; border: 1px solid rgba(30, 78, 121, 0.15);
+  background: #fff; color: #15304b; transition: transform 0.18s, box-shadow 0.2s;
+}
+.tb-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 22px -12px rgba(21, 48, 75, 0.45); }
+.tb-btn.primary { border: 0; color: #fff; background: linear-gradient(135deg, #45b4e5, #3aa7d8 38%, #6aab3d); box-shadow: 0 10px 26px -10px rgba(58, 167, 216, 0.6); }
+.print-hint { text-align: center; font: 13px -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #4a6075; margin: 12px 16px 0; }
+
+.paper-wrap { padding: 20px 12px 40px; overflow-x: auto; }
+.sheet {
+  position: relative; width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff;
+  padding: 13mm 14mm 12mm; box-shadow: 0 20px 50px -20px rgba(21, 48, 75, 0.35); overflow: hidden;
+}
+.is-preview .paper-wrap { padding: 12px 0; }
+
+.logo { width: 52mm; height: auto; display: block; }
+
+.bar { display: flex; height: 5.2mm; margin: 6mm 0 3mm; }
+.bar .b { flex: 2; background: #62c3ea; }
+.bar .g { flex: 1; background: #6aa842; }
+.bar.tall { height: 10mm; margin: 6mm 0 0; }
+
+table.grid { width: 100%; border-collapse: collapse; }
+table.grid th, table.grid td { border: 1px solid #d7e6f0; padding: 1.4mm 2.4mm; vertical-align: top; text-align: left; }
+
+/* ================= INVOICE ================= */
+.invoice { font-size: 9.4pt; }
+.inv-head { display: flex; justify-content: space-between; align-items: center; padding: 0 4mm; }
+.inv-company { text-align: right; line-height: 1.35; }
+.inv-company .brand { color: #5a9e2f; font-weight: 700; font-size: 13pt; letter-spacing: 0.04em; }
+.inv-company .tag { color: #1e4e79; font-size: 10.5pt; }
+.inv-company .meta { color: #6b7c8d; font-size: 8.4pt; }
+.inv-title { text-align: center; color: #1e4e79; font-size: 20pt; font-weight: 700; margin: 3mm 0 0; letter-spacing: 0.01em; }
+.inv-sub { text-align: center; margin: 0 0 1.5mm; color: #5f6f80; font-size: 8.4pt; }
+.inv-boxes { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #d7e6f0; }
+.inv-boxes .box { padding: 2mm 3.4mm; line-height: 1.45; color: #5f6f80; font-size: 10pt; }
+.inv-boxes .box h3 { color: #1e4e79; font-size: 10.5pt; margin: 0 0 1.5mm; }
+.inv-boxes .blue { background: #e8f5fb; }
+.inv-boxes .green { background: #eaf5e2; border-left: 1px solid #d7e6f0; }
+.inv-boxes .num { font-weight: 700; color: #57b9e3; font-size: 10.5pt; }
+.inv-boxes .green .num { color: #5a9e2f; }
+.inv-boxes .status-unpaid { color: #5a9e2f; }
+.inv-boxes .status-void { color: #c23b3b; }
+.sec { color: #1e4e79; font-size: 11pt; margin: 2.6mm 0 1mm; }
+.kv4 th { width: 21%; color: #1e4e79; font-weight: 700; background: #f2f7fb; font-size: 8.6pt; }
+.kv4 td { width: 29%; font-size: 8.8pt; }
+.items thead th { background: #1b3a5c; color: #fff; text-align: center; font-size: 8.6pt; border-color: #1b3a5c; }
+.items td { font-size: 8.8pt; }
+.items .c { text-align: center; }
+.items .r { text-align: right; }
+.items td:nth-child(2) { width: 34%; }
+.totals { width: 58% !important; margin-left: auto; margin-top: 1.5mm; }
+.totals th { color: #1e4e79; font-weight: 400; background: #f2f7fb; font-size: 8.6pt; width: 55%; }
+.totals td { text-align: right !important; font-size: 8.8pt; }
+.totals .grand th, .totals .grand td { font-weight: 700; color: #1e4e79; background: #eaf5e2; }
+.totals .grand td { color: #5a9e2f; }
+.terbilang { border: 1px solid #d7e6f0; background: #f2f7fb; margin-top: 1.6mm; padding: 1.4mm 3mm; font-size: 8.6pt; }
+.bankbox { border: 1px solid #d7e6f0; width: 58%; padding: 2mm 3mm; font-size: 8.4pt; line-height: 1.4; }
+.bankbox h4 { color: #1e4e79; margin: 0 0 0.5mm; font-size: 9.6pt; }
+.warn-print { color: #c23b3b; font-weight: 700; }
+.notes { margin: 0; padding-left: 7mm; font-size: 8.3pt; line-height: 1.7; }
+.notes li::marker { color: #6aa842; }
+.inv-foot { display: flex; justify-content: space-between; align-items: flex-start; margin-top: 1mm; }
+.inv-foot .issued { font-size: 9pt; padding-left: 3mm; }
+.signblock { width: 52mm; text-align: center; font-family: "Times New Roman", Times, serif; color: #111; margin-top: 4mm; }
+.signblock .hormat { font-weight: 700; font-size: 11pt; }
+.sigstack { position: relative; height: 22mm; display: flex; align-items: center; justify-content: center; }
+.sigstack .sig-logo { width: 40mm; opacity: 0.95; }
+.sigstack .sig-img { position: absolute; left: 50%; top: 50%; width: 30mm; transform: translate(-58%, -55%); mix-blend-mode: multiply; }
+.signblock .signame { font-weight: 700; text-decoration: underline; font-size: 10.5pt; }
+.signblock .sigtitle { font-weight: 700; font-size: 9pt; }
+
+/* ================= KWITANSI ================= */
+.kwitansi { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 10.2pt; color: #333; }
+.kw-head { display: flex; justify-content: space-between; align-items: flex-start; }
+.kw-title { text-align: right; padding-top: 2mm; }
+.kw-title h1 { color: #1e4e79; font-size: 21pt; margin: 0; letter-spacing: 0.01em; }
+.kw-title p { margin: 2mm 0 0; color: #555; font-size: 10.5pt; }
+.kw-meta th { color: #1e4e79; background: #ecf6fb; width: 20%; padding: 2.6mm 2.6mm; }
+.kw-meta td { width: 30%; padding: 2.6mm 2.6mm; }
+.kw-amount { border: 2px solid #62c3ea; margin: 10mm 3mm 3mm; text-align: center; }
+.kw-amount .lbl { border-bottom: 2px solid #62c3ea; background: #f4f7fb; font-weight: 700; color: #555; font-size: 9pt; padding: 1.4mm; letter-spacing: 0.02em; }
+.kw-amount .val { color: #6aa842; font-size: 24pt; font-weight: 700; padding: 2mm 0 0; }
+.kw-amount .words { font-style: italic; font-size: 9.4pt; padding: 0 0 3mm; color: #444; }
+.kw-sec { color: #1e4e79; font-size: 13.5pt; margin: 2mm 3mm 3mm; }
+.kw-detail { width: calc(100% - 10mm) !important; margin: 0 5mm; }
+.kw-detail th { color: #1e4e79; background: #f2f7fb; width: 48%; padding: 2.4mm 3mm; }
+.kw-detail td { padding: 2.4mm 3mm; }
+.kw-sec + .kw-note { margin-top: 0; }
+.kw-detail + .kw-sec { margin-top: 10mm; }
+.kw-note { border: 1.5px solid #6aa842; padding: 1.4mm 3mm; font-family: Arial, Helvetica, sans-serif; font-size: 8.6pt; line-height: 1.45; color: #222; }
+.kw-sign { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6mm; margin-top: 7mm; text-align: center; align-items: end; }
+.kw-sign .role { color: #1e4e79; font-weight: 700; margin-bottom: 1mm; }
+.kw-sign .who { color: #555; font-size: 9.4pt; }
+.kw-sign .line { display: flex; align-items: center; justify-content: center; gap: 1mm; }
+.kw-sign .line span { display: inline-block; width: 38mm; border-bottom: 1px solid #333; height: 4mm; }
+.kw-sig { height: 22mm; display: block; margin: 0 auto -2mm; }
+.kw-sig-space { height: 22mm; }
+.kw-stamp { width: 38mm; display: block; margin: 0 auto 2mm; }
+.kw-stamp-space { width: 34mm; height: 34mm; margin: 0 auto 2mm; border: 1.5px dashed #c5d6e3; border-radius: 50%; }
+
+/* ================= DIBATALKAN ================= */
+.void-mark {
+  position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%) rotate(-24deg);
+  font: 800 64pt Arial, sans-serif; color: rgba(214, 69, 69, 0.18); border: 8px solid rgba(214, 69, 69, 0.18);
+  padding: 4mm 12mm; border-radius: 8mm; letter-spacing: 0.08em; pointer-events: none;
+}
+
+@media screen and (max-width: 840px) {
+  .paper-wrap { padding: 10px 0 30px; }
+  .sheet { transform-origin: top left; }
+}
+@media print {
+  .no-print { display: none !important; }
+  .print-body { background: #fff; }
+  .paper-wrap { padding: 0; }
+  .sheet { margin: 0; box-shadow: none; width: 210mm; min-height: 296mm; page-break-after: always; }
+}

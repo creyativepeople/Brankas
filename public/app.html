@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#45b4e5">
+<title>CreyativePay</title>
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="blobs" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<header class="menubar">
+  <span class="mb-brand"><span class="mb-mark">C</span>CreyativePay</span>
+  <a class="mb-item" href="#/dashboard">Dashboard</a>
+  <a class="mb-item" href="#/buat">Buat Dokumen</a>
+  <a class="mb-item" href="#/riwayat">Riwayat</a>
+  <span class="mb-spacer"></span>
+  <span class="mb-clock" id="clock"></span>
+</header>
+
+<div class="desktop">
+  <div class="window glass" id="window">
+    <div class="titlebar">
+      <div class="lights" aria-hidden="true"><span class="l-red"></span><span class="l-yellow"></span><button class="l-green" id="btn-wide" tabindex="-1" title="Lebarkan jendela"></button></div>
+      <div class="t-title" id="win-title">CreyativePay</div>
+      <div class="t-actions">
+        <button class="btn sm" id="btn-guide" type="button">📘 Panduan</button>
+      </div>
+    </div>
+    <div class="win-body">
+      <aside class="sidebar">
+        <div class="side-brand">
+          <div class="app-icon">C</div>
+          <div><b>CreyativePay</b><small>Invoice &amp; Kwitansi</small></div>
+        </div>
+        <div class="side-label">Menu</div>
+        <a class="nav-link" href="#/dashboard" data-route="dashboard"><span class="ic">📊</span>Dashboard</a>
+        <a class="nav-link" href="#/buat" data-route="buat"><span class="ic">✍️</span>Buat Dokumen</a>
+        <a class="nav-link" href="#/riwayat" data-route="riwayat"><span class="ic">🗂️</span>Riwayat &amp; Export</a>
+        <a class="nav-link" href="#/pengaturan" data-route="pengaturan"><span class="ic">⚙️</span>Pengaturan</a>
+        <div class="side-foot">
+          <div class="who"><span class="avatar" id="avatar">A</span><span id="user-name">Admin</span></div>
+          <button class="btn sm ghost" id="btn-logout" type="button">Keluar</button>
+        </div>
+      </aside>
+      <main id="view" tabindex="-1"></main>
+    </div>
+  </div>
+</div>
+
+<nav class="dock" aria-label="Navigasi">
+  <a href="#/dashboard" data-route="dashboard"><span class="ic">📊</span>Dashboard</a>
+  <a href="#/buat" data-route="buat"><span class="ic">✍️</span>Buat</a>
+  <a href="#/riwayat" data-route="riwayat"><span class="ic">🗂️</span>Riwayat</a>
+  <a href="#/pengaturan" data-route="pengaturan"><span class="ic">⚙️</span>Atur</a>
+</nav>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

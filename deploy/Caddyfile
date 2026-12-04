@@ -1,0 +1,5 @@
+# Caddy otomatis mengurus sertifikat HTTPS (Let's Encrypt).
+pay.rimu.my.id {
+	encode gzip
+	reverse_proxy 127.0.0.1:3100
+}

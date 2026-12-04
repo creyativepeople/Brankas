@@ -1,0 +1,19 @@
+services:
+  creyativepay:
+    build: .
+    container_name: creyativepay
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - DATA_DIR=/app/data
+      - PORT=3000
+    volumes:
+      - ./data:/app/data
+    # Hanya dibuka ke localhost; publik lewat reverse proxy (Caddy/Nginx) dengan HTTPS.
+    ports:
+      - "127.0.0.1:3100:3000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
