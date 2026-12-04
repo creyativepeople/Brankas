@@ -679,3 +679,75 @@ main#view:focus { outline: none; }
   @media (prefers-color-scheme: dark) { .ai-panel { background: rgba(16, 26, 38, 0.97); } .ai-panel .ai-head { background: linear-gradient(135deg, #12354a, #1b3a22); } }
   .ai-panel.open ~ .ai-fab, body:has(.ai-panel.open) .ai-fab { display: none; }
 }
+
+/* ================= Form pendaftaran publik ================= */
+.reg-wrap { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 14px 40px; }
+.reg-card { width: min(720px, 100%); border-radius: 20px; overflow: clip; }
+.reg-card .titlebar { position: relative; }
+.reg-body { padding: 22px clamp(16px, 4vw, 34px) 30px; }
+.reg-loading { display: flex; gap: 10px; align-items: center; justify-content: center; padding: 50px 0; color: var(--muted); }
+.reg-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.reg-head h1 { font-size: clamp(20px, 3.4vw, 26px); line-height: 1.15; }
+.reg-head p { margin: 2px 0 0; }
+.reg-logo { width: 62px; height: 62px; object-fit: contain; border-radius: 14px; background: #fff; padding: 4px; box-shadow: 0 6px 16px -8px rgba(21, 48, 75, 0.35); }
+.reg-intro { font-size: 14.5px; margin: 4px 0 16px; color: var(--ink-2); line-height: 1.55; }
+.reg-sec { margin-top: 18px; }
+.reg-sec h2 { font-size: 15.5px; display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
+.reg-sec h2 .num-badge, .num-badge { width: 24px; height: 24px; border-radius: 8px; background: var(--grad); color: #fff; font-size: 12px; font-weight: 800; display: inline-grid; place-items: center; flex: none; }
+.progs { display: grid; gap: 10px; }
+.prog { display: flex; align-items: center; gap: 12px; padding: 13px 15px; border-radius: 14px; border: 1.5px solid var(--line, rgba(30, 78, 121, 0.14)); background: rgba(255, 255, 255, 0.55); cursor: pointer; transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s; }
+.prog:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -16px rgba(21, 48, 75, 0.45); }
+.prog.on { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(69, 180, 229, 0.22); background: rgba(255, 255, 255, 0.85); }
+.prog input { accent-color: var(--blue); width: 18px; height: 18px; flex: none; }
+.prog .p-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.prog .p-meta { font-size: 12.5px; color: var(--muted); }
+.prog .p-desc { font-size: 12.5px; color: var(--ink-2); }
+.prog .p-price { font-weight: 800; color: var(--navy); white-space: nowrap; }
+.reg-sum { margin-top: 18px; padding: 16px; border-radius: 16px; background: linear-gradient(135deg, rgba(69, 180, 229, 0.12), rgba(106, 171, 61, 0.12)); display: flex; flex-direction: column; gap: 10px; }
+.sum-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.sum-row b { font-size: 22px; color: var(--navy); white-space: nowrap; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--green); flex: none; }
+.f-err { font-size: 12px; color: var(--danger); min-height: 0; }
+.f-err:empty { display: none; }
+.field.bad input, .field.bad textarea, .field.bad select { border-color: var(--danger); }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.ts-box { min-height: 65px; }
+.bank-box { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.7); }
+.bank-box b { font-size: 17px; letter-spacing: 0.02em; }
+.reg-foot { font-size: 12px; color: var(--muted); margin-top: 14px; text-align: center; }
+.reg-body .success-hero { margin-top: 6px; }
+.reg-body > .btn.lg { width: 100%; margin-top: 14px; justify-content: center; }
+@media (prefers-color-scheme: dark) {
+  .prog { background: rgba(255, 255, 255, 0.04); }
+  .prog.on { background: rgba(69, 180, 229, 0.1); }
+  .bank-box { background: rgba(255, 255, 255, 0.06); }
+  .prog .p-price, .sum-row b { color: #cfe6f5; }
+}
+
+/* ================= Pendaftar, kirim & lunas ================= */
+.nav-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 800; display: inline-grid; place-items: center; }
+.notif, .acct { font-size: 12.5px; white-space: nowrap; font-weight: 600; }
+.notif.sent { color: #3d8a23; } .notif.failed { color: var(--danger); } .notif.pending { color: #1d7fb0; } .notif.skipped { color: var(--muted); }
+.acct.created { color: #3d8a23; } .acct.failed { color: var(--danger); } .acct.pending { color: #1d7fb0; } .acct.none { color: var(--muted); }
+@media (prefers-color-scheme: dark) { .notif.sent, .acct.created { color: #9ad874; } .notif.pending, .acct.pending { color: #7dcdf2; } }
+.callout { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(217, 138, 28, 0.12); font-size: 13px; line-height: 1.5; }
+.share-card .share-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; align-items: center; }
+.share-card .input-group input { border-radius: 10px 0 0 10px; }
+.share-card .input-group .btn, .modal .input-group .btn { border-radius: 0; height: auto; }
+.share-card .input-group .btn:last-child, .modal .input-group .btn:last-child { border-radius: 0 10px 10px 0; }
+.modal .input-group input[readonly] { border-radius: 10px 0 0 10px; font-size: 13px; }
+.input-group input.unit { max-width: 90px; border-radius: 0 10px 10px 0; border-left: 0; }
+.input-group input:not(:last-child) { border-radius: 10px 0 0 10px; }
+.pay-head { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; background: linear-gradient(135deg, rgba(69, 180, 229, 0.12), rgba(106, 171, 61, 0.12)); }
+.big-num { font-size: 20px; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.send-status { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.ob-sum { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ab-send { font-size: 12.5px; margin-right: 4px; }
+.reg-banner { text-decoration: none; color: inherit; }
+.regs td { vertical-align: top; }
+@media (max-width: 760px) {
+  .share-card .share-main { grid-template-columns: 1fr; }
+  .ab-send { order: -1; width: 100%; }
+}

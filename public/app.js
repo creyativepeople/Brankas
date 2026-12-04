@@ -169,6 +169,16 @@ const GUIDE = {
       ['💸', 'Bayar sebagian (cicilan)', 'Isi jumlah yang dibayar. Invoice jadi "Dibayar sebagian" dan sisanya tetap terlihat di dashboard.'],
     ],
   },
+  daftar: {
+    label: '🌐 Pendaftaran',
+    steps: [
+      ['📚', 'Isi katalog harga', 'Di Pengaturan → Katalog program & harga, tambahkan program dan paketnya. Harga ini otomatis jadi rincian invoice.'],
+      ['🔗', 'Bagikan link form', 'Buka form di Pengaturan, lalu bagikan link dari menu Pendaftar ke Instagram, WhatsApp, atau website.'],
+      ['📲', 'Invoice terkirim sendiri', 'Begitu peserta daftar, invoice dibuat dan dikirim ke WhatsApp & email mereka. Admin dapat ringkasan via email.'],
+      ['✅', 'Sudah transfer? Klik Lunas', 'Di menu Pendaftar klik ✅ Lunas. Kwitansi terbit, terkirim ke peserta, dan akun belajarnya dibuatkan otomatis.'],
+      ['📡', 'Pantau pengiriman', 'Kolom Kirim menunjukkan pesan sudah terkirim atau gagal. Yang gagal bisa dicoba lagi dari Pengaturan.'],
+    ],
+  },
   data: {
     label: '📊 Rekap & Data',
     steps: [
@@ -195,8 +205,8 @@ function openGuide(start = 'mulai') {
 }
 
 // ================= Router =================
-const views = { dashboard: viewDashboard, buat: viewBuat, riwayat: viewRiwayat, pengaturan: viewPengaturan };
-const TITLES = { dashboard: 'Dashboard', buat: 'Buat Dokumen', riwayat: 'Riwayat & Export', pengaturan: 'Pengaturan' };
+const views = { dashboard: viewDashboard, buat: viewBuat, riwayat: viewRiwayat, pendaftar: viewPendaftar, pengaturan: viewPengaturan };
+const TITLES = { dashboard: 'Dashboard', buat: 'Buat Dokumen', riwayat: 'Riwayat & Export', pendaftar: 'Pendaftar', pengaturan: 'Pengaturan' };
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, '');
   const [path, qs] = h.split('?');
@@ -209,15 +219,22 @@ async function route() {
   $('#win-title').textContent = TITLES[name];
   document.title = `${TITLES[name]} · CreyativePay`;
   $$('.ai-fab').forEach((f) => f.remove());
-  const view = $('#view');
-  try { await views[name](view, params); } catch (e) { mount(view, html`<div class="empty"><div class="e-ic">😵</div>${e.message}</div>`); }
-  view.focus({ preventScroll: true });
+  // Tiap navigasi dapat wadah baru: view lama yang selesai belakangan hanya menulis ke wadah yang sudah dilepas.
+  const main = $('#view');
+  const view = document.createElement('div');
+  view.className = 'view-inner';
+  main.replaceChildren(view);
+  try { await views[name](view, params); } catch (e) { if (view.isConnected) mount(view, html`<div class="empty"><div class="e-ic">😵</div>${e.message}</div>`); }
+  if (view.isConnected) main.focus({ preventScroll: true });
 }
 
 // ================= DASHBOARD =================
 async function viewDashboard(view, params) {
   const month = params.get('m') || app.me.today.slice(0, 7);
-  const s = await api('GET', `/api/stats?month=${encodeURIComponent(month)}`);
+  const [s, me] = await Promise.all([api('GET', `/api/stats?month=${encodeURIComponent(month)}`), api('GET', '/api/me')]);
+  app.me.reg_counts = me.reg_counts;
+  updateRegBadge();
+  const rc = me.reg_counts;
   const st = app.me.settings;
   const missing = [];
   if (!st.bank_account) missing.push('rekening bank');
@@ -239,6 +256,8 @@ async function viewDashboard(view, params) {
     </div>
 
     ${missing.length ? html`<div class="banner"><span class="b-ic">🧩</span><div class="b-main"><b>Lengkapi data sekali, dokumen langsung rapi</b><small>Masih kosong: ${missing.join(', ')}.</small></div><a class="btn sm primary" href="#/pengaturan">Lengkapi sekarang</a></div>` : ''}
+
+    ${rc.unpaid ? html`<a class="banner reg-banner" href="#/pendaftar"><span class="b-ic">📝</span><div class="b-main"><b>${rc.unpaid} pendaftar online belum bayar${rc.today ? html` · ${rc.today} daftar hari ini` : ''}</b><small>Kalau sudah ada yang transfer, klik ✅ Lunas di menu Pendaftar. Kwitansi &amp; akun belajar dikirim otomatis.</small></div><span class="btn sm">Lihat →</span></a>` : ''}
 
     <section class="tiles">
       <div class="card tile hero hover">
@@ -598,6 +617,7 @@ async function viewBuat(view, params) {
         <form id="doc-form" novalidate autocomplete="off"></form>
         <div class="action-bar glass">
           <div class="ab-total"><small id="ab-label">Total tagihan</small><b id="ab-total">Rp 0</b></div>
+          ${!c.edit && app.me.notify ? html`<label class="switch ab-send" data-tip="Setelah terbit, dokumen langsung dikirim ke WhatsApp & email peserta (lewat n8n)"><input type="checkbox" id="ab-send" ${c.send !== false ? raw('checked') : ''}><span class="track"></span>📤 Kirim</label>` : ''}
           <button class="btn ghost" type="button" id="btn-reset" data-tip="Kosongkan form ini">↺ Reset</button>
           <button class="btn" type="button" id="btn-preview" data-tip="Lihat hasil cetak sebelum disimpan">👀 Pratinjau</button>
           <button class="btn primary" type="button" id="btn-save">${c.edit ? '💾 Simpan perubahan' : '🚀 Simpan & Terbitkan'}</button>
@@ -629,6 +649,7 @@ async function viewBuat(view, params) {
   });
   $('#btn-preview').addEventListener('click', preview);
   $('#btn-save').addEventListener('click', save);
+  $('#ab-send')?.addEventListener('change', (e) => { app.compose.send = e.target.checked; });
 }
 
 function applyInvoiceToKw(kw, inv) {
@@ -831,7 +852,7 @@ async function save() {
   try {
     const d = c.edit
       ? await api('PUT', `/api/documents/${c.edit.id}`, { fields: payload() })
-      : await api('POST', '/api/documents', { type: c.mode, fields: payload() });
+      : await api('POST', '/api/documents', { type: c.mode, fields: payload(), send: Boolean(app.me.notify && c.send !== false) });
     const wasEdit = !!c.edit;
     c[c.mode] = c.mode === 'invoice' ? blankInvoice() : blankKwitansi();
     c.edit = null;
@@ -840,7 +861,8 @@ async function save() {
     const m = openModal({
       title: wasEdit ? 'Perubahan tersimpan' : 'Dokumen terbit!', size: 'sm',
       body: html`<div class="success-hero"><div class="s-ic">${inv ? '🧾' : '✅'}</div><h3>${inv ? 'Invoice' : 'Kwitansi'} ${wasEdit ? 'diperbarui' : 'berhasil dibuat'}</h3>
-        <div class="doc-no">${d.number}</div><p class="muted">${d.student_name} · ${rupiah(d.amount)}</p></div>`,
+        <div class="doc-no">${d.number}</div><p class="muted">${d.student_name} · ${rupiah(d.amount)}</p>
+        ${d.queued ? html`<p class="muted">📤 Sedang dikirim ke WhatsApp &amp; email peserta.</p>` : !wasEdit && app.me.notify && c.send !== false ? html`<p class="muted">Belum dikirim: dokumen ini belum punya nomor WA/email.</p>` : ''}</div>`,
       foot: html`${inv && !wasEdit ? html`<a class="btn" href="#/buat?from=${d.id}" data-close>✅ Buat kwitansinya</a>` : ''}
         <button class="btn ghost" data-close type="button">Bikin lagi</button>
         <a class="btn primary" href="/print/${d.id}?print=1" target="_blank" rel="noopener">📄 Unduh PDF</a>`,
@@ -997,6 +1019,10 @@ async function viewRiwayat(view) {
   $('#flt-status').addEventListener('change', (e) => { flt.status = e.target.value; load(); });
   $('#btn-export').addEventListener('click', () => openExport(flt.month));
   $('#doc-rows').addEventListener('click', async (e) => {
+    const pay = e.target.closest('[data-pay]');
+    if (pay) { openPayModal(Number(pay.dataset.pay)); return; }
+    const snd = e.target.closest('[data-send]');
+    if (snd) { openSendModal(Number(snd.dataset.send)); return; }
     const b = e.target.closest('[data-void]');
     if (!b) return;
     const reason = await confirmModal({ title: 'Batalkan dokumen?', message: `Dokumen ${b.dataset.num} akan ditandai DIBATALKAN dan tidak dihitung di rekap. Data tetap tersimpan untuk jejak audit.`, okText: 'Batalkan dokumen', danger: true, input: 'Alasan (opsional)' });
@@ -1020,7 +1046,8 @@ function docRow(d) {
     <td><div class="acts">
       <a class="btn sm" href="/print/${d.id}" target="_blank" rel="noopener" data-tip="Lihat & unduh PDF">📄 PDF</a>
       ${!d.voided_at ? html`<a class="btn sm ghost" href="#/buat?edit=${d.id}" data-tip="Ubah isi dokumen">✏️</a>` : ''}
-      ${inv && !d.voided_at && d.status !== 'PAID' ? html`<a class="btn sm ghost" href="#/buat?from=${d.id}" data-tip="Terbitkan kwitansi untuk invoice ini">✅ Kwitansi</a>` : ''}
+      ${inv && !d.voided_at && d.status !== 'PAID' ? html`<button class="btn sm ghost" type="button" data-pay="${d.id}" data-tip="Sudah transfer? Terbitkan kwitansi dalam 1 klik">✅ Lunas</button>` : ''}
+      ${!d.voided_at ? html`<button class="btn sm ghost" type="button" data-send="${d.id}" data-tip="Kirim ke WA/email atau salin link">📤</button>` : ''}
       ${!d.voided_at ? html`<button class="btn sm ghost danger" type="button" data-void="${d.id}" data-num="${d.number}" data-tip="Batalkan (tidak dihapus)">🚫</button>` : ''}
     </div></td>
   </tr>`;
@@ -1058,8 +1085,293 @@ function openExport(month) {
   });
 }
 
+// ================= Kirim, link & tandai lunas (dipakai di Riwayat & Pendaftar) =================
+const NOTIF = { PENDING: ['⏳', 'Antre dikirim'], SENT: ['📤', 'Terkirim'], FAILED: ['⚠️', 'Gagal kirim'], SKIPPED: ['⏸️', 'Tidak terkirim (n8n belum disambung)'] };
+function notifBadge(n) {
+  if (!n) return html`<span class="muted">-</span>`;
+  const [ic, label] = NOTIF[n.status] || ['•', n.status];
+  const ch = n.status === 'SENT' ? [n.whatsapp === 'sent' ? 'WA ✓' : n.whatsapp === 'failed' ? 'WA ✗' : '', n.email === 'sent' ? 'Email ✓' : n.email === 'failed' ? 'Email ✗' : ''].filter(Boolean).join(' · ') : '';
+  const tipText = n.status === 'FAILED' || n.status === 'SKIPPED' ? n.last_error : n.sent_at ? `Dikirim ${new Date(n.sent_at).toLocaleString('id-ID')}` : 'Menunggu antrean';
+  return html`<span class="notif ${n.status.toLowerCase()}" data-tip="${tipText || label}">${ic} ${ch || label}</span>`;
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast('Link disalin.'); } catch { toast('Gagal menyalin. Salin manual dari kolom link.', 'err'); }
+}
+
+async function openSendModal(docId) {
+  const [d, info] = await Promise.all([api('GET', `/api/documents/${docId}`), api('GET', `/api/documents/${docId}/link`)]);
+  const label = d.type === 'invoice' ? 'invoice' : 'kwitansi';
+  const m = openModal({
+    title: `Kirim ${label}`, size: 'sm',
+    body: html`
+      <p class="muted mt0">${d.number} · ${d.student_name} · ${rupiah(d.amount)}</p>
+      <div class="field"><label for="pub-link">Link ${label} untuk peserta ${tip('Link rahasia: siapa pun yang punya link ini bisa melihat dokumen. Tidak perlu login.')}</label>
+        <div class="input-group"><input id="pub-link" readonly value="${info.link}"><button class="btn sm" type="button" id="copy-link">📋 Salin</button></div>
+        <span class="hint">Bisa ditempel manual ke chat WhatsApp kalau perlu.</span></div>
+      <div class="send-status mt12"><span class="lbl">Pengiriman terakhir:</span> ${notifBadge(info.notif)}</div>
+      ${!app.me.notify ? html`<p class="callout mt12">⚙️ Pengiriman otomatis belum aktif. Isi <b>N8N_EVENTS_URL</b> di server supaya tombol Kirim bisa mengirim WA &amp; email.</p>` : ''}
+      ${!info.can_send ? html`<p class="callout mt12">Dokumen ini belum punya nomor WhatsApp atau email. Lengkapi lewat ✏️ Edit dulu.</p>` : ''}`,
+    foot: html`<button class="btn ghost" type="button" id="rotate-link" data-tip="Link lama langsung tidak berlaku">🔄 Ganti link</button><span class="grow"></span>
+      <button class="btn primary" type="button" id="do-send" ${info.can_send ? '' : raw('disabled')}>📤 Kirim ke WA &amp; email</button>`,
+  });
+  $('#copy-link', m.el).addEventListener('click', () => copyText($('#pub-link', m.el).value));
+  $('#rotate-link', m.el).addEventListener('click', async () => {
+    const ok = await confirmModal({ title: 'Ganti link?', message: 'Link lama langsung tidak bisa dibuka lagi. Pakai ini kalau link sempat terkirim ke orang yang salah.', okText: 'Ganti link', danger: true });
+    if (!ok) return;
+    try { const r = await api('POST', `/api/documents/${docId}/link/rotate`); $('#pub-link', m.el).value = r.link; toast('Link baru dibuat.'); } catch (e) { toast(e.message, 'err'); }
+  });
+  $('#do-send', m.el).addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try {
+      const r = await api('POST', `/api/documents/${docId}/send`);
+      toast(r.notify ? 'Masuk antrean, sebentar lagi terkirim ke WA & email.' : 'Tercatat, tapi n8n belum disambung jadi belum terkirim.', r.notify ? 'ok' : 'info');
+      m.close();
+      if (app.route === 'riwayat' || app.route === 'pendaftar') route();
+    } catch (err) { toast(err.message, 'err'); e.target.disabled = false; }
+  });
+}
+
+async function openPayModal(invoiceId) {
+  const inv = await api('GET', `/api/documents/${invoiceId}`);
+  const remaining = Math.max(0, inv.amount - (inv.paid || 0));
+  const st = { date: app.me.today, amount: remaining, pay_method: app.me.settings.default_pay_method || 'Transfer Bank' };
+  const m = openModal({
+    title: 'Tandai lunas', size: 'sm',
+    body: html`
+      <div class="pay-head"><div><b>${inv.number}</b><br><span class="muted">${inv.student_name}</span></div>
+        <div class="ta-r"><span class="muted">Sisa tagihan</span><br><b class="big-num">${rupiah(remaining)}</b></div></div>
+      <div class="fgrid tight mt12">
+        <div class="field"><label for="pay-date">Tanggal bayar</label><input type="date" id="pay-date" value="${st.date}" max="${app.me.today}"></div>
+        <div class="field"><label for="pay-method">Metode</label><input id="pay-method" list="dl-paym" value="${st.pay_method}" maxlength="60"></div>
+        <div class="field span2"><label for="pay-amount">Jumlah diterima ${tip('Kalau peserta baru bayar sebagian (DP/cicilan), ubah jumlahnya. Invoice jadi "Dibayar sebagian".')}</label>
+          <div class="input-group big"><span class="prefix">Rp</span><input id="pay-amount" class="money" inputmode="numeric" value="${fmtNum(remaining)}"></div>
+          <div class="chips flat mt8"><button type="button" class="chip" data-amt="${remaining}">Lunas penuh</button><button type="button" class="chip" data-amt="${Math.round(remaining / 2 / 1000) * 1000}">50%</button></div></div>
+      </div>
+      <label class="switch mt14"><input type="checkbox" id="pay-send" ${app.me.notify ? raw('checked') : ''}><span class="track"></span>
+        Kirim kwitansi ke WA &amp; email peserta${tip('Kalau pendaftar dari form online dan sudah lunas, n8n juga membuatkan akun belajar dan mengirim info akunnya.')}</label>
+      <datalist id="dl-paym">${PAY_METHODS.map((p) => html`<option value="${p}"></option>`)}</datalist>`,
+    foot: html`<a class="btn ghost" href="#/buat?from=${inv.id}" data-close data-tip="Isi kwitansi lengkap di form">Isi manual</a><span class="grow"></span>
+      <button class="btn primary" type="button" id="pay-go">✅ Terbitkan kwitansi</button>`,
+  });
+  const amt = $('#pay-amount', m.el);
+  amt.addEventListener('input', () => { const v = parseMoney(amt.value); amt.value = v ? fmtNum(v) : ''; });
+  $$('[data-amt]', m.el).forEach((b) => b.addEventListener('click', () => { amt.value = fmtNum(b.dataset.amt); }));
+  m.el.addEventListener('click', (e) => { if (e.target.closest('a[href^="#/"]')) m.close(); });
+  $('#pay-go', m.el).addEventListener('click', async (e) => {
+    const btn = e.target;
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Memproses…';
+    try {
+      const r = await api('POST', `/api/invoices/${inv.id}/pay`, { date: $('#pay-date', m.el).value, amount: parseMoney(amt.value), pay_method: $('#pay-method', m.el).value, send: $('#pay-send', m.el).checked });
+      m.close();
+      const full = r.invoice.status === 'PAID';
+      openModal({
+        title: 'Kwitansi terbit!', size: 'sm',
+        body: html`<div class="success-hero"><div class="s-ic">${full ? '🎉' : '💸'}</div><h3>${full ? 'Invoice lunas' : 'Pembayaran sebagian tercatat'}</h3>
+          <div class="doc-no">${r.kwitansi.number}</div><p class="muted">${r.kwitansi.student_name} · ${rupiah(r.kwitansi.amount)}</p>
+          ${r.queued ? html`<p class="muted">📤 Kwitansi sedang dikirim ke WA &amp; email peserta.</p>` : ''}</div>`,
+        foot: html`<button class="btn ghost" data-close type="button">Tutup</button><a class="btn primary" href="/print/${r.kwitansi.id}" target="_blank" rel="noopener">📄 Lihat kwitansi</a>`,
+      });
+      route();
+    } catch (err) { toast(err.message, 'err'); btn.disabled = false; btn.innerHTML = '✅ Terbitkan kwitansi'; }
+  });
+}
+
+// ================= PENDAFTAR =================
+const ACCOUNT = { NONE: ['—', 'Belum'], PENDING: ['⏳', 'Sedang dibuat'], CREATED: ['✅', 'Sudah dibuat'], FAILED: ['⚠️', 'Gagal dibuat'], MANUAL: ['✋', 'Dibuat manual'] };
+async function viewPendaftar(view) {
+  const flt = app.pendaftar || (app.pendaftar = { q: '', status: '' });
+  const s = app.me.settings;
+  mount(view, html`
+    <div class="page-head">
+      <div><h1>Pendaftar</h1><p>Orang yang daftar lewat form online. Invoice dibuat &amp; dikirim otomatis.</p></div>
+      <div class="actions"><a class="btn" href="#/pengaturan?sec=daftar">⚙️ Atur form &amp; harga</a></div>
+    </div>
+    <section class="card share-card">
+      <div class="share-main">
+        <div><b>Link form pendaftaran</b> <span class="badge ${s.registration_open ? 'paid' : 'void'}">${s.registration_open ? 'Dibuka' : 'Ditutup'}</span>
+          <p class="muted mt0">Bagikan ke calon peserta lewat Instagram, WhatsApp, atau website.</p></div>
+        <div class="input-group"><input readonly value="${app.me.register_url}" id="reg-url" aria-label="Link form pendaftaran"><button class="btn sm" type="button" id="copy-reg">📋 Salin</button><a class="btn sm ghost" href="${app.me.register_url}" target="_blank" rel="noopener">Buka ↗</a></div>
+      </div>
+      ${!app.me.notify ? html`<p class="callout mt12">⚙️ WhatsApp &amp; email otomatis belum aktif (N8N_EVENTS_URL kosong). Invoice tetap dibuat, tapi belum terkirim ke peserta.</p>` : ''}
+    </section>
+    <div class="filters mt14">
+      <div class="search"><label class="sr-only" for="reg-q">Cari</label><input id="reg-q" placeholder="Cari nama, email, nomor WA, atau no. invoice…" value="${flt.q}"></div>
+      <div class="seg small" role="tablist" aria-label="Status">
+        ${[['', 'Semua'], ['UNPAID', '⏳ Belum bayar'], ['PAID', '✅ Lunas'], ['ACCOUNT', '👤 Akun belum beres']].map(([v, l]) => html`<button type="button" data-rs="${v}" aria-selected="${flt.status === v}">${l}</button>`)}
+      </div>
+    </div>
+    <section class="card pad6">
+      <div class="table-wrap"><table class="docs regs"><thead><tr><th>Daftar</th><th>Siswa</th><th>Kontak</th><th>Invoice</th><th>Kirim</th><th>Akun belajar</th><th class="ta-r">Aksi</th></tr></thead><tbody id="reg-rows"></tbody></table></div>
+      <div id="reg-more" class="more-row"></div>
+    </section>`);
+
+  let offset = 0;
+  let items = [];
+  const load = async (append = false) => {
+    if (!append) { offset = 0; items = []; }
+    const r = await api('GET', '/api/registrations?' + new URLSearchParams({ q: flt.q, status: flt.status, limit: 50, offset }));
+    items = items.concat(r.items);
+    const tb = $('#reg-rows');
+    if (!r.total) mount(tb, html`<tr><td colspan="7"><div class="empty"><div class="e-ic">📝</div>${flt.q || flt.status ? 'Tidak ada pendaftar yang cocok.' : 'Belum ada pendaftar. Bagikan link form di atas ya.'}</div></td></tr>`);
+    else if (!append) mount(tb, html`${r.items.map(regRow)}`); else tb.insertAdjacentHTML('beforeend', html`${r.items.map(regRow)}`[RAW]);
+    offset += r.items.length;
+    mount($('#reg-more'), offset < r.total ? html`<button class="btn" id="reg-more-btn" type="button">Muat lebih banyak (${r.total - offset} lagi)</button>` : html`<span class="muted">${r.total} pendaftar</span>`);
+    $('#reg-more-btn')?.addEventListener('click', () => load(true));
+  };
+  $('#copy-reg').addEventListener('click', () => copyText(app.me.register_url));
+  let deb;
+  $('#reg-q').addEventListener('input', (e) => { clearTimeout(deb); deb = setTimeout(() => { flt.q = e.target.value.trim(); load(); }, 250); });
+  $$('[data-rs]').forEach((b) => b.addEventListener('click', () => { flt.status = b.dataset.rs; $$('[data-rs]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); load(); }));
+  $('#reg-rows').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const id = Number(b.dataset.id);
+    if (b.dataset.act === 'pay') openPayModal(id);
+    else if (b.dataset.act === 'send') openSendModal(id);
+    else if (b.dataset.act === 'account') openAccountModal(items.find((x) => x.id === id));
+  });
+  await load();
+}
+
+function regRow(r) {
+  const inv = r.invoice;
+  const st = inv ? inv.status : 'VOID';
+  const [aic, alabel] = ACCOUNT[r.account.status] || ['•', r.account.status];
+  const created = new Date(r.created_at);
+  return html`<tr class="${st === 'VOID' ? 'void' : ''}">
+    <td data-l="Daftar">${created.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}<br><small class="muted">${created.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</small></td>
+    <td data-l="Siswa"><b>${r.student_name}</b><br><small class="muted">${[r.grade, r.program].filter(Boolean).join(' · ')}</small>${r.parent_name ? html`<br><small>Ortu: ${r.parent_name}</small>` : ''}${r.note ? html` <span class="tip" data-tip="${r.note}" tabindex="0" aria-label="Catatan">✎</span>` : ''}</td>
+    <td data-l="Kontak"><span class="nowrap">${r.whatsapp}</span><br><small class="muted">${r.email}</small></td>
+    <td data-l="Invoice">${inv ? html`<span class="num">${inv.number}</span><br><span class="badge ${st.toLowerCase()}">${STATUS[st] || st}</span>${inv.remaining > 0 && st !== 'VOID' ? html` <small class="muted">sisa ${rupiah(inv.remaining)}</small>` : ''}` : '-'}</td>
+    <td data-l="Kirim">${notifBadge(r.notif)}</td>
+    <td data-l="Akun"><span class="acct ${r.account.status.toLowerCase()}" data-tip="${r.account.note || alabel}">${aic} ${r.account.username || alabel}</span></td>
+    <td><div class="acts">
+      ${inv ? html`<a class="btn sm" href="/print/${inv.id}" target="_blank" rel="noopener" data-tip="Lihat invoice">📄</a>` : ''}
+      ${inv && st !== 'PAID' && st !== 'VOID' ? html`<button class="btn sm primary" type="button" data-act="pay" data-id="${inv.id}" data-tip="Peserta sudah transfer? Terbitkan kwitansi.">✅ Lunas</button>` : ''}
+      ${inv && st !== 'VOID' ? html`<button class="btn sm ghost" type="button" data-act="send" data-id="${r.kwitansi_id || inv.id}" data-tip="${r.kwitansi_id ? 'Kirim ulang kwitansi / salin link' : 'Kirim ulang invoice / salin link'}">📤</button>` : ''}
+      ${st === 'PAID' ? html`<button class="btn sm ghost" type="button" data-act="account" data-id="${r.id}" data-tip="Catat status akun belajar">👤</button>` : ''}
+    </div></td>
+  </tr>`;
+}
+
+function openAccountModal(r) {
+  if (!r) return;
+  const m = openModal({
+    title: 'Akun belajar', size: 'sm',
+    body: html`<p class="muted mt0">${r.student_name} · ${r.email}</p>
+      <p class="callout">Akun dibuat otomatis oleh n8n di app/LMS saat invoice lunas. Kalau dibuat manual, catat di sini supaya rapi. <b>Jangan simpan password di sini.</b></p>
+      <div class="fgrid tight mt12">
+        <div class="field"><label for="ac-status">Status</label><select id="ac-status">${[['CREATED', '✅ Sudah dibuat'], ['MANUAL', '✋ Dibuat manual'], ['NONE', '— Belum']].map(([v, l]) => html`<option value="${v}" ${r.account.status === v ? raw('selected') : ''}>${l}</option>`)}</select></div>
+        <div class="field"><label for="ac-user">Username / email login</label><input id="ac-user" maxlength="120" value="${r.account.username}"></div>
+        <div class="field span2"><label for="ac-note">Catatan</label><input id="ac-note" maxlength="300" value="${r.account.note}"></div>
+      </div>`,
+    foot: html`<button class="btn ghost" data-close type="button">Batal</button><button class="btn primary" type="button" id="ac-save">Simpan</button>`,
+  });
+  $('#ac-save', m.el).addEventListener('click', async () => {
+    try {
+      await api('PUT', `/api/registrations/${r.id}/account`, { status: $('#ac-status', m.el).value, username: $('#ac-user', m.el).value, note: $('#ac-note', m.el).value });
+      toast('Status akun disimpan.'); m.close(); route();
+    } catch (e) { toast(e.message, 'err'); }
+  });
+}
+
+// ---- Pengaturan: pendaftaran online, katalog, notifikasi ----
+function regSettingsHtml(s) {
+  return html`
+    <section class="card mt14" id="sec-daftar">
+      <div class="card-head"><h2>🌐 Pendaftaran online</h2>${tip('Form publik untuk calon peserta. Setelah daftar, invoice otomatis dibuat dan dikirim ke WA & email mereka.')}<span class="grow"></span><button class="btn sm primary" type="button" id="save-settings-2">💾 Simpan</button></div>
+      <div class="fgrid">
+        <div class="field span2"><label class="switch"><input type="checkbox" data-fb="registration_open" ${s.registration_open ? raw('checked') : ''}><span class="track"></span>Form pendaftaran dibuka</label>
+          <span class="hint">Link: <a href="${app.me.register_url}" target="_blank" rel="noopener">${app.me.register_url}</a></span></div>
+        <div class="field span2"><label class="switch"><input type="checkbox" data-fb="auto_send" ${s.auto_send ? raw('checked') : ''}><span class="track"></span>Kirim invoice otomatis ke peserta setelah daftar</label></div>
+        <div class="field"><label for="f-admin_notify_email">Email notifikasi admin ${tip('Setiap ada pendaftar baru, ringkasannya dikirim ke email ini.')}</label><input id="f-admin_notify_email" data-f="admin_notify_email" type="email" maxlength="120" value="${s.admin_notify_email}" placeholder="admin@lembaga.com"></div>
+        <div class="field"><label for="f-registration_daily_cap">Batas pendaftar per hari ${tip('Pengaman dari spam. Kalau tercapai, form menolak pendaftaran baru sampai besok.')}</label><input id="f-registration_daily_cap" data-f="registration_daily_cap" type="number" min="1" max="1000" inputmode="numeric" value="${s.registration_daily_cap}"></div>
+        <div class="field span2"><label for="f-registration_intro">Teks pembuka form</label><textarea id="f-registration_intro" data-f="registration_intro" maxlength="600" rows="2">${s.registration_intro}</textarea></div>
+        <div class="field span2"><label for="f-registration_thanks">Pesan setelah daftar</label><textarea id="f-registration_thanks" data-f="registration_thanks" maxlength="800" rows="3">${s.registration_thanks}</textarea></div>
+      </div>
+    </section>
+    <section class="card mt14" id="sec-katalog">
+      <div class="card-head"><h2>📚 Katalog program &amp; harga</h2>${tip('Pilihan program di form pendaftaran. Harga di sini otomatis jadi rincian invoice.')}<span class="grow"></span><button class="btn sm primary" type="button" id="cat-add">＋ Tambah program</button></div>
+      <div class="table-wrap"><table class="docs"><thead><tr><th>Program</th><th>Paket</th><th class="ta-r">Harga</th><th class="ta-r">Total</th><th>Tampil</th><th class="ta-r">Aksi</th></tr></thead><tbody id="cat-rows"><tr><td colspan="6" class="muted">Memuat…</td></tr></tbody></table></div>
+    </section>
+    <section class="card mt14" id="sec-notif">
+      <div class="card-head"><h2>📡 Pengiriman WA &amp; email (n8n)</h2>${tip('Semua pesan antre dulu di database lalu dikirim ke n8n. Kalau n8n mati, dicoba ulang otomatis sampai 6 kali.')}<span class="grow"></span><button class="btn sm ghost" type="button" id="ob-refresh">↻ Muat ulang</button></div>
+      <div id="ob-body" class="muted">Memuat…</div>
+    </section>`;
+}
+
+const EVENT_LABEL = { 'invoice.created': 'Invoice baru', 'payment.received': 'Kwitansi + akun', 'document.send': 'Kirim ulang' };
+async function bindRegSettings(view) {
+  const loadCat = async () => {
+    const items = await api('GET', '/api/catalog');
+    mount($('#cat-rows'), items.length ? html`${items.map((c) => html`<tr class="${c.active ? '' : 'void'}">
+      <td data-l="Program"><b>${c.program}</b>${c.description ? html`<br><small class="muted">${c.description}</small>` : ''}</td>
+      <td data-l="Paket">${c.package || '-'}</td>
+      <td class="amt" data-l="Harga">${c.qty} × ${rupiah(c.price)}</td>
+      <td class="amt" data-l="Total"><b>${rupiah(c.total)}</b></td>
+      <td data-l="Tampil"><span class="badge ${c.active ? 'paid' : 'void'}">${c.active ? 'Ya' : 'Disembunyikan'}</span></td>
+      <td><div class="acts"><button class="btn sm ghost" type="button" data-cat-edit="${c.id}">✏️</button><button class="btn sm ghost danger" type="button" data-cat-del="${c.id}" data-name="${c.program}">🗑️</button></div></td></tr>`)}`
+      : html`<tr><td colspan="6"><div class="empty"><div class="e-ic">📚</div>Belum ada program. Tambahkan minimal satu supaya form pendaftaran bisa dipakai.</div></td></tr>`);
+    $('#cat-rows').onclick = async (e) => {
+      const ed = e.target.closest('[data-cat-edit]');
+      const del = e.target.closest('[data-cat-del]');
+      if (ed) openCatalogModal(items.find((x) => x.id === Number(ed.dataset.catEdit)), loadCat);
+      if (del) {
+        const ok = await confirmModal({ title: 'Hapus program?', message: `"${del.dataset.name}" hilang dari form pendaftaran. Invoice yang sudah terbit tidak berubah. Mau sembunyikan saja? Pakai ✏️ lalu matikan "Tampil".`, okText: 'Hapus', danger: true });
+        if (!ok) return;
+        try { await api('DELETE', `/api/catalog/${del.dataset.catDel}`); toast('Program dihapus.'); loadCat(); } catch (err) { toast(err.message, 'err'); }
+      }
+    };
+  };
+  const loadOb = async () => {
+    const r = await api('GET', '/api/outbox?limit=15');
+    mount($('#ob-body'), html`
+      <div class="ob-sum">${r.connected ? html`<span class="badge paid">Tersambung ke n8n</span>` : html`<span class="badge void">Belum tersambung</span> <small>Isi N8N_EVENTS_URL di .env server.</small>`}
+        ${r.summary.pending ? html`<span class="badge partial">${r.summary.pending} antre</span>` : ''}${r.summary.failed ? html`<span class="badge overdue">${r.summary.failed} gagal</span>` : ''}</div>
+      ${r.items.length ? html`<div class="table-wrap mt8"><table class="docs"><thead><tr><th>Waktu</th><th>Jenis</th><th>Dokumen</th><th>Status</th><th class="ta-r"></th></tr></thead><tbody>
+        ${r.items.map((o) => html`<tr><td data-l="Waktu">${new Date(o.created_at).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td data-l="Jenis">${EVENT_LABEL[o.event] || o.event}</td><td data-l="Dokumen"><span class="num">${o.number}</span></td><td data-l="Status">${notifBadge(o)}</td>
+          <td>${o.status === 'FAILED' || o.status === 'SKIPPED' ? html`<button class="btn sm ghost" type="button" data-retry="${o.id}">↻ Coba lagi</button>` : ''}</td></tr>`)}
+      </tbody></table></div>` : html`<p class="muted">Belum ada pengiriman.</p>`}`);
+    $('#ob-body').onclick = async (e) => {
+      const b = e.target.closest('[data-retry]');
+      if (!b) return;
+      try { await api('POST', `/api/outbox/${b.dataset.retry}/retry`); toast('Dicoba kirim lagi.'); setTimeout(loadOb, 1500); } catch (err) { toast(err.message, 'err'); }
+    };
+  };
+  $('#cat-add').addEventListener('click', () => openCatalogModal(null, loadCat));
+  $('#ob-refresh').addEventListener('click', loadOb);
+  await Promise.all([loadCat(), loadOb()]);
+}
+
+function openCatalogModal(c, done) {
+  const v = c || { program: '', package: '', qty: 8, unit: 'sesi', price: '', description: '', active: true, sort: 0 };
+  const m = openModal({
+    title: c ? 'Ubah program' : 'Tambah program', size: 'sm',
+    body: html`<div class="fgrid tight">
+      <div class="field span2"><label for="c-program">Nama program<span class="req">*</span></label><input id="c-program" maxlength="160" value="${v.program}" placeholder="mis. Les Privat Matematika SMP"></div>
+      <div class="field"><label for="c-package">Nama paket</label><input id="c-package" maxlength="80" value="${v.package}" placeholder="mis. 16 sesi"></div>
+      <div class="field"><label for="c-sort">Urutan ${tip('Angka kecil tampil paling atas.')}</label><input id="c-sort" type="number" inputmode="numeric" value="${v.sort}"></div>
+      <div class="field"><label for="c-qty">Jumlah<span class="req">*</span></label><div class="input-group"><input id="c-qty" type="number" min="1" step="1" inputmode="numeric" value="${v.qty}"><input id="c-unit" class="unit" maxlength="20" value="${v.unit}" aria-label="Satuan"></div></div>
+      <div class="field"><label for="c-price">Harga per satuan<span class="req">*</span></label><div class="input-group"><span class="prefix">Rp</span><input id="c-price" class="money" inputmode="numeric" value="${v.price ? fmtNum(v.price) : ''}"></div></div>
+      <div class="field span2"><label for="c-desc">Keterangan singkat</label><input id="c-desc" maxlength="300" value="${v.description}" placeholder="mis. Online via Zoom, 90 menit/sesi"></div>
+      <div class="field span2"><label class="switch"><input type="checkbox" id="c-active" ${v.active ? raw('checked') : ''}><span class="track"></span>Tampil di form pendaftaran</label></div>
+      <div class="field span2"><div class="sum-row"><span class="muted">Total yang dibayar peserta</span><b id="c-total">Rp 0</b></div></div>
+    </div>`,
+    foot: html`<button class="btn ghost" data-close type="button">Batal</button><button class="btn primary" type="button" id="c-save">Simpan</button>`,
+  });
+  const total = () => { $('#c-total', m.el).textContent = rupiah((Number($('#c-qty', m.el).value) || 0) * parseMoney($('#c-price', m.el).value)); };
+  $('#c-price', m.el).addEventListener('input', (e) => { const n = parseMoney(e.target.value); e.target.value = n ? fmtNum(n) : ''; total(); });
+  $('#c-qty', m.el).addEventListener('input', total);
+  total();
+  $('#c-save', m.el).addEventListener('click', async () => {
+    const body = { program: $('#c-program', m.el).value, package: $('#c-package', m.el).value, qty: Number($('#c-qty', m.el).value), unit: $('#c-unit', m.el).value, price: parseMoney($('#c-price', m.el).value), description: $('#c-desc', m.el).value, active: $('#c-active', m.el).checked, sort: Number($('#c-sort', m.el).value) || 0 };
+    try { await api(c ? 'PUT' : 'POST', c ? `/api/catalog/${c.id}` : '/api/catalog', body); toast('Program tersimpan.'); m.close(); done(); } catch (e) { toast(e.message, 'err'); }
+  });
+}
+
 // ================= PENGATURAN =================
-async function viewPengaturan(view) {
+async function viewPengaturan(view, params) {
   const { settings: s, assets } = await api('GET', '/api/settings');
   const F = (o) => fld(s, o);
   const asset = (name, title, hint) => html`<div class="asset">
@@ -1115,6 +1427,7 @@ async function viewPengaturan(view) {
       </section>
     </form>
     <datalist id="dl-pay2">${PAY_METHODS.map((p) => html`<option value="${p}"></option>`)}</datalist>
+    <div id="reg-settings">${regSettingsHtml(s)}</div>
 
     <section class="card mt14">
       <div class="card-head"><h2>🎨 Logo, tanda tangan &amp; stempel</h2>${tip('Disimpan aman di database server (tidak di kode). PNG transparan paling bagus. Maks 1 MB.')}</div>
@@ -1141,10 +1454,16 @@ async function viewPengaturan(view) {
       </section>
     </div>`);
 
+  bindRegSettings(view).catch((e) => toast(e.message, 'err'));
+  $('#save-settings-2').addEventListener('click', () => $('#save-settings').click());
+  if (params && params.get('sec') === 'daftar') requestAnimationFrame(() => $('#sec-daftar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  $$('#reg-settings [data-fb]').forEach((el) => el.addEventListener('change', () => toast('Jangan lupa klik 💾 Simpan pengaturan.', 'info')));
   $('#save-settings').addEventListener('click', async () => {
     const data = {};
-    $$('#settings-form [data-f]').forEach((el) => { data[el.dataset.f] = el.value; });
+    $$('#settings-form [data-f], #reg-settings [data-f]').forEach((el) => { data[el.dataset.f] = el.value; });
+    $$('#reg-settings [data-fb]').forEach((el) => { data[el.dataset.fb] = el.checked; });
     data.due_days = Number(data.due_days);
+    data.registration_daily_cap = Number(data.registration_daily_cap);
     try {
       const r = await api('PUT', '/api/settings', data);
       app.me.settings = r.settings;
@@ -1177,6 +1496,12 @@ async function viewPengaturan(view) {
   });
 }
 
+function updateRegBadge() {
+  const n = app.me.reg_counts ? app.me.reg_counts.unpaid : 0;
+  const b = $('#reg-badge');
+  if (b) { b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n); b.title = `${n} pendaftar belum bayar`; }
+}
+
 // ================= Boot =================
 async function boot() {
   try { app.me = await api('GET', '/api/me'); } catch { return; }
@@ -1185,6 +1510,7 @@ async function boot() {
   $('#btn-guide').addEventListener('click', () => openGuide(app.route === 'buat' ? (app.compose?.mode || 'invoice') : app.route === 'riwayat' ? 'data' : 'mulai'));
   $('#btn-logout').addEventListener('click', async () => { try { await api('POST', '/api/logout'); } finally { sessionStorage.removeItem('cpay-draft'); location.href = '/login'; } });
   $('#btn-wide').addEventListener('click', () => $('#window').classList.toggle('wide'));
+  updateRegBadge();
   const clock = () => { $('#clock').textContent = new Date().toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
   clock(); setInterval(clock, 30e3);
   addEventListener('hashchange', route);

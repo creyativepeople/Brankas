@@ -71,6 +71,66 @@ CREATE TABLE IF NOT EXISTS documents (
 CREATE INDEX IF NOT EXISTS idx_docs_type_date ON documents(type, doc_date);
 CREATE INDEX IF NOT EXISTS idx_docs_invoice ON documents(invoice_id);
 
+-- Katalog program & harga untuk form pendaftaran publik
+CREATE TABLE IF NOT EXISTS catalog (
+  id INTEGER PRIMARY KEY,
+  program TEXT NOT NULL,
+  package TEXT NOT NULL DEFAULT '',
+  qty REAL NOT NULL DEFAULT 1,
+  unit TEXT NOT NULL DEFAULT 'sesi',
+  price INTEGER NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- Pendaftaran dari form publik
+CREATE TABLE IF NOT EXISTS registrations (
+  id INTEGER PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'INVOICED',
+  student_name TEXT NOT NULL,
+  whatsapp TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  catalog_id INTEGER,
+  invoice_id INTEGER REFERENCES documents(id),
+  data TEXT NOT NULL,
+  account_status TEXT NOT NULL DEFAULT 'NONE',
+  account_username TEXT NOT NULL DEFAULT '',
+  account_note TEXT NOT NULL DEFAULT '',
+  ip_hash TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_reg_created ON registrations(created_at);
+CREATE INDEX IF NOT EXISTS idx_reg_wa ON registrations(whatsapp, created_at);
+CREATE INDEX IF NOT EXISTS idx_reg_invoice ON registrations(invoice_id);
+
+-- Link publik (rahasia) untuk melihat dokumen tanpa login
+CREATE TABLE IF NOT EXISTS doc_links (
+  doc_id INTEGER PRIMARY KEY REFERENCES documents(id),
+  token TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
+
+-- Antrian event ke n8n (kirim WhatsApp/email, buat akun LMS), dengan retry
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY,
+  event TEXT NOT NULL,
+  doc_id INTEGER,
+  registration_id INTEGER,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_at INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  result TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_due ON outbox(status, next_at);
+CREATE INDEX IF NOT EXISTS idx_outbox_doc ON outbox(doc_id);
+
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY,
   at TEXT NOT NULL,
@@ -83,8 +143,12 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 export const nowIso = () => new Date().toISOString();
 
+// Transaksi; boleh bersarang (yang dalam ikut transaksi luar).
+let txDepth = 0;
 export function tx(fn) {
+  if (txDepth > 0) { txDepth++; try { return fn(); } finally { txDepth--; } }
   db.exec('BEGIN IMMEDIATE');
+  txDepth = 1;
   try {
     const r = fn();
     db.exec('COMMIT');
@@ -92,7 +156,18 @@ export function tx(fn) {
   } catch (e) {
     db.exec('ROLLBACK');
     throw e;
+  } finally {
+    txDepth = 0;
   }
+}
+
+// Token acak aman (Web Crypto: tersedia di Node 22 dan browser).
+export function randomToken(bytes = 24) {
+  const u = new Uint8Array(bytes);
+  globalThis.crypto.getRandomValues(u);
+  let s = '';
+  for (const b of u) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export function audit(userId, action, docId = null, detail = null) {

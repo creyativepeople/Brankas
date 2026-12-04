@@ -16,18 +16,34 @@ const docs = await import('./documents.js');
 const { renderPrintPage } = await import('./render.js');
 const { buildExport } = await import('./export.js');
 const { todayIso, BULAN } = await import('./format.js');
+const catalog = await import('./catalog.js');
+const regs = await import('./registrations.js');
+const outbox = await import('./outbox.js');
 
 auth.ensureAdmin();
+
+// Rahasia server untuk token form publik & hash IP (dibuat sekali, disimpan di DB, tidak pernah dikirim ke browser).
+const SERVER_SECRET = (() => {
+  const row = db.prepare("SELECT value FROM settings WHERE key = '_server_secret'").get();
+  if (row) return row.value;
+  const v = crypto.randomBytes(32).toString('hex');
+  db.prepare("INSERT INTO settings (key, value) VALUES ('_server_secret', ?)").run(v);
+  return v;
+})();
+const hmac = (s) => crypto.createHmac('sha256', SERVER_SECRET).update(s).digest('base64url');
+const publicBase = (req) => config.publicUrl || `${req.protocol}://${req.headers.host}`;
 
 const app = express();
 app.disable('x-powered-by');
 if (config.trustProxy) app.set('trust proxy', 1);
 
 // ---------- Header keamanan ----------
+const TS = 'https://challenges.cloudflare.com';
 app.use((req, res, next) => {
+  const turnstile = config.turnstileSiteKey && req.path === '/daftar';
   res.setHeader('Content-Security-Policy', [
-    "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: blob:",
-    "font-src 'self'", "connect-src 'self'", "frame-src 'self'", "frame-ancestors 'self'",
+    "default-src 'self'", `script-src 'self'${turnstile ? ' ' + TS : ''}`, "style-src 'self'", "img-src 'self' data: blob:",
+    "font-src 'self'", "connect-src 'self'", `frame-src 'self'${turnstile ? ' ' + TS : ''}`, "frame-ancestors 'self'",
     "base-uri 'none'", "form-action 'self'", "object-src 'none'",
   ].join('; '));
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -80,6 +96,100 @@ app.post('/api/login', jsonSmall, noStore, (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Pendaftaran online (publik, tanpa login) ----------
+const regIpLimiter = auth.rateLimiter({ windowMs: 15 * 60e3, max: 6, key: (req) => 'r' + req.ip });
+const regDayLimiter = auth.rateLimiter({ windowMs: 24 * 3600e3, max: 30, key: (req) => 'd' + req.ip });
+const publicDocLimiter = auth.rateLimiter({ windowMs: 60e3, max: 120, key: (req) => 'p' + req.ip });
+const sameOrigin = (req) => !req.headers.origin || req.headers.origin === (config.appOrigin || `${req.protocol}://${req.headers.host}`);
+
+app.get('/daftar', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(path.join(PUB, 'daftar.html'));
+});
+
+app.get('/api/public/form', noStore, (_req, res) => {
+  const s = settingsMod.getSettings();
+  const ts = String(Date.now());
+  res.json({
+    open: Boolean(s.registration_open), company: s.company_name, tagline: s.tagline, website: s.website, intro: s.registration_intro,
+    logo: settingsMod.assetVersions().logo ? '/api/public/logo' : '/assets/logo-default.jpg',
+    catalog: s.registration_open ? catalog.listCatalog({ activeOnly: true }).map(({ id, program, package: pkg, qty, unit, price, total, description }) => ({ id, program, package: pkg, qty, unit, price, total, description })) : [],
+    turnstile: config.turnstileSiteKey || '', form_token: `${ts}.${hmac('form:' + ts)}`,
+  });
+});
+app.get('/api/public/logo', (_req, res) => {
+  const a = settingsMod.getAsset('logo'); // hanya logo; tanda tangan & stempel tidak pernah publik
+  if (!a) return res.status(404).end();
+  res.setHeader('Content-Type', a.mime);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.end(Buffer.from(a.data));
+});
+
+async function verifyTurnstile(token, ip) {
+  if (!config.turnstileSecret) return true;
+  if (typeof token !== 'string' || !token || token.length > 2048) return false;
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ secret: config.turnstileSecret, response: token, remoteip: ip }), signal: AbortSignal.timeout(8000),
+    });
+    const j = await r.json();
+    return j.success === true;
+  } catch { return false; }
+}
+
+app.post('/api/public/register', jsonSmall, noStore, ah(async (req, res) => {
+  if (!sameOrigin(req)) return res.status(403).json({ error: 'Origin tidak diizinkan.' });
+  for (const lim of [regIpLimiter, regDayLimiter]) {
+    const r = lim.check(req);
+    if (!r.ok) { res.setHeader('Retry-After', String(r.retryAfter)); return res.status(429).json({ error: 'Terlalu banyak percobaan dari jaringan ini. Coba lagi nanti.' }); }
+  }
+  const b = req.body || {};
+  // Honeypot: kolom tersembunyi yang hanya diisi bot. Pura-pura sukses supaya bot tidak belajar.
+  if (b.website) return res.status(202).json({ ok: true });
+  // Token form: membuktikan form dibuka dari halaman kita, minimal 3 detik & maksimal 3 jam yang lalu.
+  const [ts, sig] = String(b.form_token || '').split('.');
+  const age = Date.now() - Number(ts);
+  const want = hmac('form:' + ts);
+  if (!sig || sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want)) || !(age > 3000 && age < 3 * 3600e3)) {
+    return res.status(400).json({ error: 'Form kedaluwarsa. Muat ulang halaman lalu isi lagi ya.' });
+  }
+  if (!(await verifyTurnstile(b.turnstile, req.ip))) return res.status(400).json({ error: 'Verifikasi anti-robot gagal. Coba lagi.' });
+  try {
+    const out = regs.createRegistration(b, { ipHash: hmac('ip:' + req.ip).slice(0, 16) });
+    res.status(out.duplicate ? 200 : 201).json({ ok: true, ...out, link: publicBase(req) + out.link });
+  } catch (e) {
+    if (e instanceof regs.RegError || e instanceof docs.DocError) return res.status(e.status).json({ error: e.message, fields: e.fields || null });
+    throw e;
+  }
+}));
+
+// ---------- Dokumen publik lewat link rahasia (dikirim ke peserta via WA/email) ----------
+const publicDoc = (req, res) => {
+  if (!publicDocLimiter.check(req).ok) { res.status(429).send('Terlalu banyak permintaan.'); return null; }
+  const d = outbox.docByToken(req.params.token);
+  if (!d || d.voided_at) { res.status(404).type('text').send('Dokumen tidak ditemukan atau sudah tidak berlaku.'); return null; }
+  return d;
+};
+app.get('/d/:token', (req, res) => {
+  const d = publicDoc(req, res);
+  if (!d) return;
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  const ctx = { s: settingsMod.getSettings(), assets: settingsMod.assetVersions(), brandBase: `/d/${req.params.token}/brand` };
+  res.type('html').send(renderPrintPage(d, ctx, { publicView: true }));
+});
+app.get('/d/:token/brand/:name', (req, res) => {
+  const d = publicDoc(req, res);
+  if (!d) return;
+  const a = settingsMod.ASSET_NAMES.includes(req.params.name) ? settingsMod.getAsset(req.params.name) : null;
+  if (!a) return res.status(404).end();
+  res.setHeader('Content-Type', a.mime);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.end(Buffer.from(a.data));
+});
+
 // ---------- Semua di bawah ini butuh login ----------
 app.use(auth.requireAuth);
 app.use('/api', noStore, auth.requireCsrf);
@@ -94,6 +204,8 @@ app.get('/api/me', (req, res) => {
   res.json({
     user: req.user, csrf: req.session.csrf, settings: settingsMod.getSettings(), assets: settingsMod.assetVersions(),
     ai: Boolean(config.n8nWebhookUrl && config.n8nSecret), today: todayIso(config.timezone),
+    notify: Boolean(config.n8nEventsUrl && config.n8nSecret), register_url: `${publicBase(req)}/daftar`,
+    reg_counts: regs.registrationCounts(),
   });
 });
 
@@ -157,7 +269,60 @@ app.get('/api/documents/:id', (req, res) => {
 app.post('/api/documents', jsonSmall, (req, res) => {
   const type = req.body && req.body.type;
   if (!['invoice', 'kwitansi'].includes(type)) return res.status(400).json({ error: 'Jenis dokumen tidak valid.' });
-  try { res.status(201).json(docs.createDoc(type, req.body.fields, req.user.id)); } catch (e) { sendDocError(res, e); }
+  try {
+    const d = docs.createDoc(type, req.body.fields, req.user.id);
+    d.queued = req.body.send === true && outbox.canSend(d) ? Boolean(outbox.enqueueDocEvent(type === 'invoice' ? 'invoice.created' : 'payment.received', d)) : false;
+    res.status(201).json(d);
+  } catch (e) { sendDocError(res, e); }
+});
+app.post('/api/documents/:id/send', (req, res) => {
+  const d = docs.getDoc(Number(req.params.id));
+  if (!d || d.voided_at) return res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+  if (!outbox.canSend(d)) return res.status(400).json({ error: 'Dokumen ini belum punya nomor WhatsApp atau email penerima.' });
+  const id = outbox.enqueueDocEvent('document.send', d);
+  audit(req.user.id, 'send', d.id, `outbox ${id}`);
+  res.json({ ok: true, outbox_id: id, notify: Boolean(config.n8nEventsUrl) });
+});
+app.get('/api/documents/:id/link', (req, res) => {
+  const d = docs.getDoc(Number(req.params.id));
+  if (!d) return res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+  res.json({ link: publicBase(req) + outbox.docLink(d.id).replace(config.publicUrl, ''), notif: outbox.latestOutboxForDoc(d.id), can_send: outbox.canSend(d) });
+});
+app.post('/api/documents/:id/link/rotate', (req, res) => {
+  const d = docs.getDoc(Number(req.params.id));
+  if (!d) return res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+  const link = outbox.rotateDocToken(d.id);
+  audit(req.user.id, 'link_rotate', d.id);
+  res.json({ link: publicBase(req) + link.replace(config.publicUrl, '') });
+});
+app.post('/api/invoices/:id/pay', jsonSmall, (req, res) => {
+  try { res.status(201).json(regs.markPaid(Number(req.params.id), req.body, req.user.id)); } catch (e) { sendDocError(res, e); }
+});
+
+// ---------- Katalog, pendaftar, notifikasi ----------
+const sendKnown = (res, e) => {
+  if (e instanceof catalog.CatalogError || e instanceof regs.RegError) return res.status(e.status).json({ error: e.message });
+  throw e;
+};
+app.get('/api/catalog', (_req, res) => res.json(catalog.listCatalog()));
+app.post('/api/catalog', jsonSmall, (req, res) => {
+  try { const it = catalog.saveCatalogItem(req.body); audit(req.user.id, 'catalog_add', null, it.program); res.status(201).json(it); } catch (e) { sendKnown(res, e); }
+});
+app.put('/api/catalog/:id', jsonSmall, (req, res) => {
+  try { const it = catalog.saveCatalogItem(req.body, Number(req.params.id)); audit(req.user.id, 'catalog_edit', null, it.program); res.json(it); } catch (e) { sendKnown(res, e); }
+});
+app.delete('/api/catalog/:id', (req, res) => {
+  try { catalog.deleteCatalogItem(req.params.id); audit(req.user.id, 'catalog_delete', null, req.params.id); res.json({ ok: true }); } catch (e) { sendKnown(res, e); }
+});
+app.get('/api/registrations', (req, res) => res.json(regs.listRegistrations({ q: req.query.q, status: req.query.status, limit: req.query.limit, offset: req.query.offset })));
+app.put('/api/registrations/:id/account', jsonSmall, (req, res) => {
+  try { const r = regs.setAccountStatus(req.params.id, req.body); audit(req.user.id, 'account_update', null, req.params.id); res.json(r); } catch (e) { sendKnown(res, e); }
+});
+app.get('/api/outbox', (req, res) => res.json({ items: outbox.listOutbox({ limit: req.query.limit }), summary: outbox.outboxSummary(), connected: Boolean(config.n8nEventsUrl) }));
+app.post('/api/outbox/:id/retry', (req, res) => {
+  if (!outbox.retryOutbox(req.params.id)) return res.status(400).json({ error: 'Hanya pengiriman yang gagal/terlewat yang bisa dicoba lagi.' });
+  audit(req.user.id, 'outbox_retry', null, req.params.id);
+  res.json({ ok: true });
 });
 app.put('/api/documents/:id', jsonSmall, (req, res) => {
   try { res.json(docs.updateDoc(Number(req.params.id), (req.body || {}).fields, req.user.id)); } catch (e) { sendDocError(res, e); }
@@ -300,6 +465,17 @@ app.use((err, req, res, _next) => {
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Format data tidak valid.' });
   console.error('[CreyativePay] error:', err);
   res.status(500).json({ error: 'Terjadi kesalahan di server. Coba lagi.' });
+});
+
+// ---------- Worker antrian notifikasi -> n8n ----------
+outbox.startOutboxWorker(async (payload) => {
+  const r = await fetch(config.n8nEventsUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-creyativepay-secret': config.n8nSecret },
+    body: JSON.stringify(payload), signal: AbortSignal.timeout(60000),
+  });
+  if (!r.ok) throw new Error(`n8n membalas status ${r.status}`);
+  return r.json().catch(() => ({}));
 });
 
 app.listen(config.port, config.host, () => {

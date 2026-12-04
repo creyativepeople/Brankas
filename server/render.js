@@ -13,7 +13,7 @@ const dash = (v) => (v == null || String(v).trim() === '' ? '-' : esc(v));
 const nl2br = (v) => esc(v).replace(/\n/g, '<br>');
 
 function logo(ctx) {
-  const src = ctx.assets.logo ? `/brand/logo?v=${encodeURIComponent(ctx.assets.logo)}` : '/assets/logo-default.jpg';
+  const src = ctx.assets.logo ? `${ctx.brandBase || "/brand"}/logo?v=${encodeURIComponent(ctx.assets.logo)}` : '/assets/logo-default.jpg';
   return `<img class="logo" src="${src}" alt="${esc(ctx.s.company_name)}">`;
 }
 
@@ -31,8 +31,8 @@ function invoiceHtml(doc, ctx) {
   const status = doc.voided_at ? 'VOID' : (f.status || 'UNPAID');
   const notes = [...String(s.invoice_notes || '').split('\n'), ...String(f.notes || '').split('\n')].map((n) => n.trim()).filter(Boolean);
   const hasBank = s.bank_name || s.bank_account || s.bank_holder;
-  const sig = ctx.assets.signature ? `<img class="sig-img" src="/brand/signature?v=${encodeURIComponent(ctx.assets.signature)}" alt="">` : '';
-  const logoSmall = ctx.assets.logo ? `/brand/logo?v=${encodeURIComponent(ctx.assets.logo)}` : '/assets/logo-default.jpg';
+  const sig = ctx.assets.signature ? `<img class="sig-img" src="${ctx.brandBase || "/brand"}/signature?v=${encodeURIComponent(ctx.assets.signature)}" alt="">` : '';
+  const logoSmall = ctx.assets.logo ? `${ctx.brandBase || "/brand"}/logo?v=${encodeURIComponent(ctx.assets.logo)}` : '/assets/logo-default.jpg';
 
   return `
 <article class="sheet invoice${doc.voided_at ? ' is-void' : ''}">
@@ -121,8 +121,8 @@ function invoiceHtml(doc, ctx) {
 function kwitansiHtml(doc, ctx) {
   const f = doc.fields;
   const s = ctx.s;
-  const sig = ctx.assets.signature ? `<img class="kw-sig" src="/brand/signature?v=${encodeURIComponent(ctx.assets.signature)}" alt="">` : '<div class="kw-sig-space"></div>';
-  const stamp = ctx.assets.stamp ? `<img class="kw-stamp" src="/brand/stamp?v=${encodeURIComponent(ctx.assets.stamp)}" alt="">` : '<div class="kw-stamp-space"></div>';
+  const sig = ctx.assets.signature ? `<img class="kw-sig" src="${ctx.brandBase || "/brand"}/signature?v=${encodeURIComponent(ctx.assets.signature)}" alt="">` : '<div class="kw-sig-space"></div>';
+  const stamp = ctx.assets.stamp ? `<img class="kw-stamp" src="${ctx.brandBase || "/brand"}/stamp?v=${encodeURIComponent(ctx.assets.stamp)}" alt="">` : '<div class="kw-stamp-space"></div>';
   return `
 <article class="sheet kwitansi${doc.voided_at ? ' is-void' : ''}">
   <header class="kw-head">
@@ -168,9 +168,14 @@ export function renderDocBody(doc, ctx) {
   return doc.type === 'invoice' ? invoiceHtml(doc, ctx) : kwitansiHtml(doc, ctx);
 }
 
-export function renderPrintPage(doc, ctx, { preview = false } = {}) {
+export function renderPrintPage(doc, ctx, { preview = false, publicView = false } = {}) {
   const title = fileTitle(doc);
-  const toolbar = preview ? '' : `
+  const toolbar = preview ? '' : publicView ? `
+<div class="print-toolbar no-print">
+  <span class="tb-name">${esc(ctx.s.company_name)} · ${esc(doc.number)}</span>
+  <button class="tb-btn primary" type="button" id="btn-print">Unduh PDF / Cetak</button>
+</div>
+<p class="print-hint no-print">Tips: pilih <b>"Simpan sebagai PDF"</b> di jendela cetak untuk menyimpan dokumen ini.</p>` : `
 <div class="print-toolbar no-print">
   <a class="tb-btn ghost" href="/#/riwayat">← Kembali</a>
   <span class="tb-name">${esc(doc.number)}</span>
@@ -183,6 +188,7 @@ export function renderPrintPage(doc, ctx, { preview = false } = {}) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+${publicView ? '<meta name="referrer" content="no-referrer">' : ''}
 <title>${esc(title)}</title>
 <link rel="stylesheet" href="/print.css">
 </head><body class="print-body${preview ? ' is-preview' : ''}">

@@ -18,5 +18,12 @@ export const config = {
   n8nWebhookUrl: process.env.N8N_WEBHOOK_URL || '',
   n8nSecret: process.env.N8N_SECRET || '',
   n8nTimeoutMs: Number(process.env.N8N_TIMEOUT_MS || 90000),
+  // Webhook n8n untuk event (kirim WA via WAHA, email, buat akun LMS). Secret sama dengan N8N_SECRET.
+  n8nEventsUrl: process.env.N8N_EVENTS_URL || '',
+  // Alamat publik untuk link dokumen di WA/email. Default = APP_ORIGIN.
+  publicUrl: (process.env.PUBLIC_URL || process.env.APP_ORIGIN || '').replace(/\/+$/, ''),
+  // Opsional: Cloudflare Turnstile (anti-bot) di form pendaftaran.
+  turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || '',
+  turnstileSecret: process.env.TURNSTILE_SECRET || '',
   timezone: process.env.TZ_APP || 'Asia/Jakarta',
 };

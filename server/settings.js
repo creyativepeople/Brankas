@@ -27,6 +27,13 @@ export const DEFAULT_SETTINGS = {
   ].join('\n'),
   kwitansi_note: 'Receipt ini merupakan bukti pembayaran yang sah setelah pembayaran terverifikasi oleh Creya Edu. Pembayaran tunduk pada Syarat dan Ketentuan serta Kebijakan Refund & Reschedule Creya Edu. Simpan receipt ini untuk keperluan administrasi dan konfirmasi pembayaran. Pembayaran hanya dilakukan melalui kanal atau rekening resmi yang diinformasikan oleh Creya Edu.',
   kwitansi_payment_note: 'Pembayaran Paket Belajar',
+  // Pendaftaran online & notifikasi
+  registration_open: false,
+  admin_notify_email: '',
+  registration_daily_cap: 50,
+  registration_intro: 'Isi data di bawah ini. Invoice akan langsung dikirim ke WhatsApp dan email kamu.',
+  registration_thanks: 'Terima kasih sudah mendaftar! Silakan transfer sesuai invoice. Setelah pembayaran kami verifikasi, kwitansi dan info akun belajar akan dikirim ke WhatsApp dan email kamu.',
+  auto_send: true,
 };
 
 const LIMITS = {
@@ -35,7 +42,10 @@ const LIMITS = {
   admin_finance: 120, kw_created_by: 120, default_pay_method: 60,
   invoice_format: 60, kwitansi_format: 60, student_id_format: 40,
   invoice_notes: 2000, kwitansi_note: 2000, kwitansi_payment_note: 200,
+  admin_notify_email: 120, registration_intro: 600, registration_thanks: 800,
 };
+const BOOL_KEYS = ['registration_open', 'auto_send'];
+const EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
 
 export function getSettings() {
   const out = { ...DEFAULT_SETTINGS };
@@ -60,6 +70,15 @@ export function saveSettings(input) {
     const d = Number(input.due_days);
     if (!Number.isInteger(d) || d < 0 || d > 365) errors.push('Jatuh tempo default harus 0-365 hari.');
     else clean.due_days = d;
+  }
+  for (const k of BOOL_KEYS) if (k in input) clean[k] = input[k] === true || input[k] === 'true' || input[k] === 1;
+  if ('registration_daily_cap' in input) {
+    const d = Number(input.registration_daily_cap);
+    if (!Number.isInteger(d) || d < 1 || d > 1000) errors.push('Batas pendaftar per hari harus 1-1000.');
+    else clean.registration_daily_cap = d;
+  }
+  for (const k of ['admin_notify_email', 'email']) {
+    if (clean[k] && !EMAIL_RE.test(clean[k])) errors.push(`Format email ${k === 'email' ? 'resmi' : 'notifikasi admin'} tidak valid.`);
   }
   for (const k of ['invoice_format', 'kwitansi_format', 'student_id_format']) {
     if (clean[k] != null && !clean[k].includes('{SEQ}')) errors.push(`Format ${k} wajib memuat {SEQ}.`);

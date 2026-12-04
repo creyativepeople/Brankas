@@ -10,6 +10,8 @@ Pembuat **Invoice** & **Kwitansi** Creya Edu: satu form dengan tab "Mau bikin ap
 - **Dashboard**: jumlah invoice & kwitansi, revenue bulan ini (= total kwitansi), tagihan belum dibayar, tagihan lewat jatuh tempo, dan grafik 12 bulan.
 - **Export**: Excel (.xlsx) berisi sheet Ringkasan, Invoice, Kwitansi, dan Per Program, lengkap dengan total & filter. Ada juga CSV ramah Excel Indonesia.
 - **Cetak / PDF A4**: layout meniru dokumen resmi Creya Edu. File PDF otomatis diberi nama `Invoice_Pembayaran_Paket_a.n_<Nama>`.
+- **Pendaftaran online (semi payment gateway)**: form publik `/daftar` → invoice terbit otomatis → dikirim ke peserta via WhatsApp + email, admin dapat email. Setelah peserta transfer, admin klik **✅ Tandai lunas** → kwitansi terbit & terkirim otomatis, sekaligus info akun belajar (LMS). Harga dari **Katalog** di Pengaturan.
+- **Link dokumen publik** `/d/<token>`: peserta bisa lihat & unduh PDF tanpa login. Token acak, bisa diganti kapan saja (link lama langsung mati).
 - Tema glassmorphism ala macOS, responsif (di HP navigasinya jadi dock), tooltip di setiap istilah sulit, tombol **Panduan** yang membuka pop-up.
 
 ## Keamanan
@@ -21,6 +23,8 @@ Pembuat **Invoice** & **Kwitansi** Creya Edu: satu form dengan tab "Mau bikin ap
 - Export CSV kebal formula injection.
 - Dokumen tidak bisa dihapus, hanya **dibatalkan**, dan setiap aksi tercatat di tabel `audit_log`.
 - Rekening bank, tanda tangan, dan stempel **tidak ada di kode**. Semua diisi lewat menu Pengaturan dan disimpan di database server.
+- Form publik: token form ber-HMAC (minimal 3 detik, maksimal 3 jam), honeypot, cek Origin, rate limit per IP, batas 3 daftar/nomor WA/hari, batas global harian, opsional Cloudflare Turnstile.
+- Password akun LMS **tidak pernah** disimpan di CreyativePay. n8n mengirimnya langsung ke peserta; yang dicatat hanya status + username.
 - Secret n8n hanya ada di `.env` server dan tidak pernah dikirim ke browser.
 
 ## Deploy ke VPS (pay.rimu.my.id)
@@ -53,6 +57,15 @@ Workflow **"CreyativePay - AI Pengisi Form"** ada di n8n (`n8n.creyaedu.com`) da
 - Webhook: `https://n8n.creyaedu.com/webhook/creyativepay-ai`
 - Header `X-CreyativePay-Secret` harus sama dengan `secret` di node *Cek secret dan susun prompt*.
 - Salinan kode workflow ada di `n8n/creyativepay-ai.workflow.js`. Secret di salinan itu sengaja diganti placeholder.
+
+## Notifikasi & pendaftaran (n8n)
+Workflow **"CreyativePay - Kirim Notifikasi"** (`n8n/creyativepay-notify.workflow.js`).
+- Webhook: `https://n8n.creyaedu.com/webhook/creyativepay-events` → isi ke `N8N_EVENTS_URL`. Secret sama dengan `N8N_SECRET`.
+- Event: `invoice.created`, `payment.received`, `document.send`. Setiap event punya `event_id`; n8n menolak kirim dobel.
+- WhatsApp lewat WAHA (`/api/sendText`), email lewat SMTP. Hasil per kanal terlihat di menu **Pendaftar** & **Pengaturan → n8n**, gagal bisa dicoba ulang.
+- CreyativePay menyimpan event di antrian (`outbox`) dan mencoba ulang otomatis (1, 5, 15, 60, 180 menit) kalau n8n sedang mati.
+- Akun LMS: isi `lms.enabled/createUrl/apiKey` di node *Cek secret & siapkan pesan*. API LMS cukup menerima POST data siswa dan membalas `{ username, password }`. Selama belum disambung, status akun = *Manual* dan peserta diberi tahu admin akan mengirim info akun.
+- Buka pendaftaran: **Pengaturan → Pendaftaran online** → aktifkan, isi katalog program, isi email admin. Link form: `https://<domain>/daftar`.
 
 ## Data & backup
 - Database: `data/creyativepay.sqlite`. Backup bisa dari menu **Pengaturan → Unduh backup database**, atau cukup salin folder `data/`.
