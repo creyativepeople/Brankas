@@ -25,7 +25,8 @@ const plugin = {
   setup(b) {
     b.onResolve({ filter: /^node:sqlite$/ }, () => ({ path: path.join(HERE, 'sqlite-shim.js') }));
     b.onResolve({ filter: /^(node:)?(fs|path|crypto)$/ }, () => ({ path: path.join(HERE, 'node-stubs.js') }));
-    b.onResolve({ filter: /^\.\/config\.js$/ }, (a) => (a.importer.includes(`${path.sep}server${path.sep}`) ? { path: path.join(HERE, 'config.js') } : undefined));
+    b.onResolve({ filter: /config\.js$/ }, (a) => (path.resolve(a.resolveDir, a.path) === path.join(ROOT, 'server', 'config.js') ? { path: path.join(HERE, 'config.js') } : undefined));
+    b.onLoad({ filter: /public[\\/]daftar\.js$/ }, (a) => ({ contents: 'export default function runDaftar(fetch) {\n' + fs.readFileSync(a.path, 'utf8') + '\n}\n', loader: 'js' }));
     b.onLoad({ filter: /public[\\/]app\.js$/ }, (a) => ({ contents: patchApp(fs.readFileSync(a.path, 'utf8')), loader: 'js' }));
   },
 };
@@ -45,6 +46,12 @@ const css = fs.readFileSync(path.join(ROOT, 'public/app.css'), 'utf8') + `
 .demo-note{margin:0 0 10px;font-size:13px;opacity:.8}
 .demo-print-body{background:rgba(120,140,160,.12);border-radius:12px;padding:10px}
 .demo-print-frame{display:block;width:100%;height:70vh;border:0;border-radius:8px;background:#fff}
+.demo-daftar{position:fixed;inset:0;z-index:150;overflow:auto;background:var(--bg,#eef6fb);background-image:radial-gradient(circle at 15% 10%,rgba(69,180,229,.25),transparent 45%),radial-gradient(circle at 85% 80%,rgba(106,171,61,.22),transparent 45%)}
+.demo-daftar-bar{position:sticky;top:0;z-index:2;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 14px;font-size:13px;background:rgba(255,255,255,.75);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(30,78,121,.12)}
+@media (prefers-color-scheme:dark){.demo-daftar{background-color:#0e1a24}.demo-daftar-bar{background:rgba(14,26,36,.8)}}
+.demo-daftar .reg-wrap{min-height:auto}
+body.demo-noscroll{overflow:hidden}
+.demo-daftar ~ .modal-backdrop{z-index:200}
 #demo-loading{position:fixed;inset:0;display:grid;place-items:center;z-index:999;background:linear-gradient(135deg,#e9f6fd,#eef7e8);font:600 15px -apple-system,"Segoe UI",Roboto,sans-serif;color:#1e4e79}
 @media (prefers-color-scheme:dark){#demo-loading{background:#0e1a24;color:#cfe6f5}}
 #demo-loading .sp{width:34px;height:34px;margin:0 auto 12px;border-radius:50%;border:3px solid rgba(69,180,229,.25);border-top-color:#45b4e5;animation:dspin .8s linear infinite}

@@ -25,7 +25,7 @@ export class DatabaseSync {
     const SQL = globalThis.__SQL;
     let bytes = null;
     try {
-      const b64 = localStorage.getItem('cpay-demo-db');
+      const b64 = localStorage.getItem('cpay-demo-db-v2');
       if (b64) bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     } catch { /* storage tidak tersedia */ }
     this._raw = new SQL.Database(bytes || undefined);
@@ -41,7 +41,7 @@ export class DatabaseSync {
       const u8 = this._raw.export();
       let s = '';
       for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
-      localStorage.setItem('cpay-demo-db', btoa(s));
+      localStorage.setItem('cpay-demo-db-v2', btoa(s));
     } catch { /* penuh / tidak tersedia: demo tetap jalan di memori */ }
   }
 }

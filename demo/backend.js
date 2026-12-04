@@ -5,6 +5,10 @@ import * as settingsMod from '../server/settings.js';
 import * as docs from '../server/documents.js';
 import { renderPrintPage } from '../server/render.js';
 import { todayIso } from '../server/format.js';
+import * as catalog from '../server/catalog.js';
+import * as regs from '../server/registrations.js';
+import * as outbox from '../server/outbox.js';
+import { config } from '../server/config.js';
 import { simulateAi } from './ai-sim.js';
 import PRINT_CSS from '../public/print.css';
 
@@ -24,6 +28,7 @@ const DEMO_SETTINGS = {
   kw_created_by: 'Admin Lembaga Demo', invoice_format: 'INV/DEMO/{YYYY}/{SEQ}',
   kwitansi_format: 'KW/DEMO/{SEQ}/{MM}/{YYYY}', student_id_format: 'DEMO-SIS-{SEQ}',
   invoice_notes: 'Invoice ini adalah tagihan resmi layanan dan wajib dibayar sesuai tanggal jatuh tempo.\nKirim bukti pembayaran lewat WhatsApp/email resmi untuk divalidasi.',
+  registration_open: true, admin_notify_email: 'admin@contoh.id', auto_send: true,
   kwitansi_note: 'Receipt ini adalah bukti pembayaran yang sah setelah pembayaran terverifikasi. Simpan receipt ini untuk keperluan administrasi.',
 };
 
@@ -73,10 +78,67 @@ function seed() {
   }
 }
 
-if (!db.restored) seed();
+const CATALOG = [
+  { program: 'Les Privat Matematika', package: '8 sesi', qty: 8, unit: 'sesi', price: 200000, description: 'SD–SMA, offline/online, 90 menit per sesi.', sort: 1 },
+  { program: 'Les Privat Matematika', package: '16 sesi', qty: 16, unit: 'sesi', price: 185000, description: 'Lebih hemat untuk persiapan ujian.', sort: 2 },
+  { program: 'English for Kids', package: '12 sesi', qty: 12, unit: 'sesi', price: 175000, description: 'Usia 6–12 tahun, belajar sambil bermain.', sort: 3 },
+  { program: 'Persiapan UTBK', package: '20 sesi', qty: 20, unit: 'sesi', price: 250000, description: 'TPS + Literasi, termasuk tryout.', sort: 4 },
+];
+const REGS = [
+  ['Gilang Mahendra', 'Ibu Wulan Mahendra', 'SMP Kelas 8', '081234500011', 'wulan@contoh.id', 1, 'paid'],
+  ['Aulia Rahma', '', 'SMA Kelas 12', '081234500012', 'aulia@contoh.id', 3, 'unpaid'],
+  ['Kenzo Wijaya', 'Bapak Andre Wijaya', 'SD Kelas 4', '081234500013', 'andre@contoh.id', 2, 'unpaid'],
+];
+
+// Pura-pura n8n: balas sukses (WA + email terkirim, akun LMS dibuat) seperti workflow asli.
+const slug = (n) => String(n || 'siswa').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().split(/\s+/).slice(0, 2).join('.');
+async function fakeN8n(payload, wait = true) {
+  if (wait) await new Promise((r) => setTimeout(r, 1200));
+  const r = payload.recipient || {};
+  const out = { ok: true, whatsapp: r.whatsapp ? 'sent' : 'skipped', email: r.email ? 'sent' : 'skipped' };
+  if (wait) sentLog.push({ name: r.name || r.student_name || 'peserta', event: payload.event, account: Boolean(payload.account && payload.account.create) });
+  if (payload.account && payload.account.create) out.account = { status: 'CREATED', username: slug(payload.account.student && payload.account.student.name) + '.' + (payload.registration_id || 0) };
+  return out;
+}
+
+function seedRegistrations() {
+  for (const c of CATALOG) catalog.saveCatalogItem({ ...c, active: true });
+  const items = catalog.listCatalog();
+  for (const [student_name, parent_name, grade, whatsapp, email, ci, state] of REGS) {
+    const out = regs.createRegistration({ student_name, parent_name, grade, whatsapp, email, catalog_id: items[ci - 1].id, consent: true, note: '' }, { ipHash: 'demo' });
+    if (state === 'paid') {
+      const inv = docs.getInvoiceByNumber(out.number);
+      regs.markPaid(inv.id, { pay_method: 'Transfer Bank', send: true }, USER.id);
+    }
+  }
+}
+
+if (!db.restored) { seed(); seedRegistrations(); }
 db.persist();
 
-export function resetDemo() { try { localStorage.removeItem('cpay-demo-db'); } catch { /* */ } }
+const sentLog = [];
+let pumping = false;
+async function pump(wait = true) {
+  if (pumping) return;
+  pumping = true;
+  try {
+    await outbox.processOutbox((p) => fakeN8n(p, wait));
+    db.persist();
+    if (sentLog.length) globalThis.dispatchEvent(new CustomEvent('demo-sent', { detail: sentLog.splice(0) }));
+  } finally { pumping = false; }
+}
+export async function initDemo() {
+  await pump(false);
+  setInterval(() => { pump(true).catch((e) => console.error(e)); }, 2500);
+}
+
+export function publicDocHtml(token) {
+  const d = outbox.docByToken(token);
+  if (!d || d.voided_at) return null;
+  return { doc: d, html: fixUrls(renderPrintPage(d, { ...renderCtx(), brandBase: '/brand' }, { publicView: true })) };
+}
+
+export function resetDemo() { try { localStorage.removeItem('cpay-demo-db-v2'); } catch { /* */ } }
 
 // ---------- Gambar & stylesheet di dalam HTML hasil render ----------
 function assetUrl(name) {
@@ -124,7 +186,60 @@ async function route(method, path, q, body) {
   const id = Number(seg[2]);
 
   if (p === '/api/me' && method === 'GET') {
-    return { user: USER, csrf: 'demo', settings: settingsMod.getSettings(), assets: settingsMod.assetVersions(), ai: true, today: todayIso(TZ) };
+    return { user: USER, csrf: 'demo', settings: settingsMod.getSettings(), assets: settingsMod.assetVersions(), ai: true, today: todayIso(TZ),
+      notify: true, register_url: config.publicUrl + '/daftar', reg_counts: regs.registrationCounts() };
+  }
+  // ----- Publik (form pendaftaran) -----
+  if (p === '/api/public/form') {
+    const s = settingsMod.getSettings();
+    return {
+      open: Boolean(s.registration_open), company: s.company_name, tagline: s.tagline, website: s.website, intro: s.registration_intro,
+      logo: assetUrl('logo'),
+      catalog: s.registration_open ? catalog.listCatalog({ activeOnly: true }).map(({ id, program, package: pkg, qty, unit, price, total, description }) => ({ id, program, package: pkg, qty, unit, price, total, description })) : [],
+      turnstile: '', form_token: 'demo',
+    };
+  }
+  if (p === '/api/public/register' && method === 'POST') {
+    const b = body || {};
+    if (b.website) return { ok: true };
+    await new Promise((r) => setTimeout(r, 700));
+    try {
+      const out = regs.createRegistration(b, { ipHash: 'demo' });
+      return { ok: true, ...out, link: config.publicUrl + out.link };
+    } catch (e) {
+      if (e instanceof regs.RegError || e instanceof docs.DocError) throw Object.assign(new HttpError(e.status, e.message), { fields: e.fields || null });
+      throw e;
+    }
+  }
+  // ----- Kirim, link publik, lunas -----
+  if (seg[1] === 'documents' && seg[3] === 'send' && method === 'POST') {
+    const d = docs.getDoc(id);
+    need(d && !d.voided_at, 404, 'Dokumen tidak ditemukan.');
+    need(outbox.canSend(d), 400, 'Dokumen ini belum punya nomor WhatsApp atau email penerima.');
+    return { ok: true, outbox_id: outbox.enqueueDocEvent('document.send', d), notify: true };
+  }
+  if (seg[1] === 'documents' && seg[3] === 'link' && seg[4] === 'rotate') {
+    need(docs.getDoc(id), 404, 'Dokumen tidak ditemukan.');
+    return { link: outbox.rotateDocToken(id) };
+  }
+  if (seg[1] === 'documents' && seg[3] === 'link') {
+    const d = docs.getDoc(id);
+    need(d, 404, 'Dokumen tidak ditemukan.');
+    return { link: outbox.docLink(d.id), notif: outbox.latestOutboxForDoc(d.id), can_send: outbox.canSend(d) };
+  }
+  if (seg[1] === 'invoices' && seg[3] === 'pay' && method === 'POST') return docTry(() => regs.markPaid(id, body || {}, USER.id));
+  // ----- Katalog, pendaftar, notifikasi -----
+  const known = (fn) => { try { return fn(); } catch (e) { if (e instanceof catalog.CatalogError || e instanceof regs.RegError) throw new HttpError(e.status, e.message); throw e; } };
+  if (p === '/api/catalog' && method === 'GET') return catalog.listCatalog();
+  if (p === '/api/catalog' && method === 'POST') return known(() => catalog.saveCatalogItem(body || {}));
+  if (seg[1] === 'catalog' && method === 'PUT') return known(() => catalog.saveCatalogItem(body || {}, id));
+  if (seg[1] === 'catalog' && method === 'DELETE') return known(() => { catalog.deleteCatalogItem(seg[2]); return { ok: true }; });
+  if (p === '/api/registrations') return regs.listRegistrations({ q: q.get('q') || undefined, status: q.get('status') || undefined, limit: q.get('limit') || undefined, offset: q.get('offset') || undefined });
+  if (seg[1] === 'registrations' && seg[3] === 'account') return known(() => regs.setAccountStatus(seg[2], body || {}));
+  if (p === '/api/outbox') return { items: outbox.listOutbox({ limit: q.get('limit') || undefined }), summary: outbox.outboxSummary(), connected: true };
+  if (seg[1] === 'outbox' && seg[3] === 'retry') {
+    need(outbox.retryOutbox(seg[2]), 400, 'Hanya pengiriman yang gagal/terlewat yang bisa dicoba lagi.');
+    return { ok: true };
   }
   if (p === '/api/logout') return { ok: true };
   if (p === '/api/password') throw new HttpError(400, 'Di mode demo password tidak bisa diganti. Di versi live, fitur ini aktif.');
@@ -152,7 +267,9 @@ async function route(method, path, q, body) {
   if (p === '/api/documents' && method === 'POST') {
     const type = body && body.type;
     need(['invoice', 'kwitansi'].includes(type), 400, 'Jenis dokumen tidak valid.');
-    return docTry(() => docs.createDoc(type, body.fields, USER.id));
+    const d = docTry(() => docs.createDoc(type, body.fields, USER.id));
+    d.queued = body.send === true && outbox.canSend(d) ? Boolean(outbox.enqueueDocEvent(type === 'invoice' ? 'invoice.created' : 'payment.received', d)) : false;
+    return d;
   }
   if (seg[1] === 'documents' && seg.length === 3 && method === 'GET') {
     const d = docs.getDoc(id);
@@ -227,9 +344,9 @@ export async function demoFetch(url, opt = {}) {
   let status = 200, data;
   try {
     data = await route(method, u.pathname, u.searchParams, body);
-    if (method === 'POST' && u.pathname === '/api/documents') status = 201;
+    if (method === 'POST' && (u.pathname === '/api/documents' || u.pathname === '/api/public/register' || /\/pay$/.test(u.pathname))) status = 201;
   } catch (e) {
-    if (e instanceof HttpError) { status = e.status; data = { error: e.message }; } else { console.error(e); status = 500; data = { error: 'Terjadi kesalahan. Coba lagi.' }; }
+    if (e instanceof HttpError) { status = e.status; data = { error: e.message, fields: e.fields || null }; } else { console.error(e); status = 500; data = { error: 'Terjadi kesalahan. Coba lagi.' }; }
   }
   if (method !== 'GET') db.persist();
   return { status, ok: status >= 200 && status < 300, json: async () => JSON.parse(JSON.stringify(data)) };
